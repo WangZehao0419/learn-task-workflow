@@ -1,8 +1,8 @@
 {
  "schema": "ltw-evals/2",
  "skill": "learn-task-workflow",
- "applies_to_version": "9.21.26",
- "updated_at": "2026-11-15",
+ "applies_to_version": "9.23.0",
+ "updated_at": "2026-12-02",
  "grading_axes": [
   "教学正确性",
   "目标匹配",
