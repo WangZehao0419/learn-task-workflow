@@ -152,14 +152,14 @@
   {
    "script": "verify_version_anchors.py",
    "usage": "[--selftest] [--root <技能根>]",
-   "default_behavior": "只读：读四处发版锚点并比对取值，不写盘",
+   "default_behavior": "只读：读五处发版锚点并比对取值，不写盘",
    "exit_codes": {
-    "0": "四锚点取值一致且每处恰好命中 1 次",
+    "0": "五锚点取值一致且每处恰好命中 1 次",
     "1": "不一致 / 锚点缺失 / 锚点重复 / 文件不可读",
     "3": "用法错误"
    },
    "tristate_note": "**不适用「rc=1 = 环境炸了」这一半**：票 106 之前 `--root` 指向不存在的目录时本脚本落成 rc=1，与「查出违规」撞码——环境没跑起来却被记成制品有问题。现在 `--root` 不可用一律走 rc=2（未测，经 `ltw_exit.require_root`），rc=1 只留给「判据生效且查出违规」。",
-   "notes": "四处发版锚点（票 52 R4）：SKILL.md frontmatter metadata.version、contracts/rules.json version、README.md 发版行、references/ops.md「当前核验·适用版本」。票 100 之前此处无任何机检兜底——rule_contract.py 只校验 rules.json 一处，发现不了另三处漂移。每处断言「恰好命中 1 次」：0 次匹配不等于通过（正则写窄或锚点被删都会得到 0 次，写成「没有不匹配就通过」即是假绿）；多次命中意味着改一处会留下第二处旧值。"
+   "notes": "五处发版锚点（票 52 R4 / 票 126 / 票 136）：SKILL.md frontmatter metadata.version、contracts/rules.json version、README.md 发版行、references/ops.md「当前核验·适用版本」、evals/evals.json applies_to_version。票 136 补第五处的理由不是凑数——references/ops.md「发版锚点五处齐改」与 GLOSSARY.md 释放门的「五锚点机检绿」在票 126 已写进文档，脚本却只查四处，闸口比文档少咬一处就是假绿；实测 applies_to_version 自 v9.22.0 起停在 9.21.26、漂移五个版本无人发现，正是这一处不受检的代价。票 100 之前此处无任何机检兜底——rule_contract.py 只校验 rules.json 一处，发现不了另三处漂移。每处断言「恰好命中 1 次」：0 次匹配不等于通过（正则写窄或锚点被删都会得到 0 次，写成「没有不匹配就通过」即是假绿）；多次命中意味着改一处会留下第二处旧值。"
   },
   {
    "script": "verify_volume_budget.py",

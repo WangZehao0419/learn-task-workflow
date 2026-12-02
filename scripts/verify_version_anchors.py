@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""四锚点一致性机检（只读、零网络、幂等、stdlib-only）。
+"""五锚点一致性机检（只读、零网络、幂等、stdlib-only）。
 
-票 100 把「版本号四处登记必须一致」从人工逐条核对变成会红的断言。
+票 100 把「版本号多处登记必须一致」从人工逐条核对变成会红的断言；
+票 136 把第五处（评测账本）补进机检范围。
 
-四处发版锚点（票 52 R4 / references/ops.md「发版锚点四处齐改」）：
+五处发版锚点（票 52 R4 / 票 126 / references/ops.md「发版锚点五处齐改」）：
 
     1. SKILL.md            frontmatter  metadata.version
     2. contracts/rules.json            version
     3. README.md                       「本次发布升版到 **X**」
     4. references/ops.md               「**当前核验**：适用版本 X」
+    5. evals/evals.json                applies_to_version
 
-为什么必须机检：这四处靠人眼对账，而人眼漏看是**静默**的——entries 里写着一个
+为什么必须机检：这几处靠人眼对账，而人眼漏看是**静默**的——entries 里写着一个
 旧版本号，读者看到的却是一个已经作废的版本。历史实测：rule_contract.py 只校验
 rules.json 的 version，发现不了 SKILL.md 不一致，此处在票 100 之前**没有任何
 机检兜底**。
@@ -42,6 +44,7 @@ SKILL_MD = "SKILL.md"
 CONTRACT = "contracts/rules.json"
 README = "README.md"
 OPS = "references/ops.md"
+EVALS = "evals/evals.json"
 
 # 每处锚点一条正则；必须恰好命中一次。
 ANCHORS = (
@@ -53,6 +56,8 @@ ANCHORS = (
      re.compile(r"本次发布升版到\s*\*\*([0-9]+\.[0-9]+\.[0-9]+)\*\*")),
     ("references/ops.md 当前核验", OPS,
      re.compile(r"\*\*当前核验\*\*：适用版本\s*([0-9]+\.[0-9]+\.[0-9]+)")),
+    ("evals/evals.json applies_to_version", EVALS,
+     re.compile(r'"applies_to_version"\s*:\s*"([0-9]+\.[0-9]+\.[0-9]+)"')),
 )
 
 
@@ -87,15 +92,17 @@ def check(root: Path):
         uniq = set(values.values())
         if len(uniq) > 1:
             detail = "；".join("%s=%s" % (k, v) for k, v in values.items())
-            errors.append(("四锚点", "取值不一致：%s" % detail))
+            errors.append(("五锚点", "取值不一致：%s" % detail))
     return (not errors and len(values) == len(ANCHORS)), values, errors
 
 
 def _selftest() -> int:
     """内置用例：正例 + 每种失效各一条反例。"""
     failures = []
+    total = [0]   # 用例数派生，不写字面量：硬编码的「8」正是本票要消灭的那类文案/计数漂移
 
     def case(name, files, expect_ok):
+        total[0] += 1
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             for rel, body in files.items():
@@ -113,9 +120,10 @@ def _selftest() -> int:
             CONTRACT: '{\n "version": "%s"\n}\n' % version,
             README: "本次发布升版到 **%s**（SKILL.md 与契约一致）。\n" % version,
             OPS: "**当前核验**：适用版本 %s；核验日期 2026-11-15；依赖 stdlib。\n" % version,
+            EVALS: '{\n "applies_to_version": "%s",\n "updated_at": "2026-11-15"\n}\n' % version,
         }
 
-    case("四处同值", good(), True)
+    case("五处同值", good(), True)
 
     bad = good(); bad[CONTRACT] = '{\n "version": "9.21.18"\n}\n'
     case("契约落后一格", bad, False)
@@ -133,6 +141,16 @@ def _selftest() -> int:
     bad = good(); bad[OPS] = "当前核验：见别处。\n"
     case("ops.md 锚点被删（0 命中）", bad, False)
 
+    # 第五锚点（票 136）：评测账本原先不在机检范围内，版本漂移是静默的
+    bad = good(); bad[EVALS] = '{\n "applies_to_version": "9.21.18",\n "updated_at": "2026-11-15"\n}\n'
+    case("evals.json 落后一格", bad, False)
+
+    bad = good(); bad[EVALS] = '{\n "updated_at": "2026-11-15"\n}\n'
+    case("evals.json 锚点被删（0 命中）", bad, False)
+
+    bad = good(); bad[EVALS] = bad[EVALS] + '"applies_to_version": "9.21.18"\n'
+    case("evals.json 锚点重复（2 命中）", bad, False)
+
     # 锚点重复：改一处会留下第二处旧值
     bad = good(); bad[README] = bad[README] + "本次发布升版到 **9.21.18**。\n"
     case("README 锚点重复（2 命中）", bad, False)
@@ -143,12 +161,12 @@ def _selftest() -> int:
 
     for f in failures:
         print("FAIL " + f)
-    print("%s 四锚点一致性：%d 个用例" % ("PASS" if not failures else "FAIL", 8))
+    print("%s 五锚点一致性：%d 个用例" % ("PASS" if not failures else "FAIL", total[0]))
     return 0 if not failures else 1
 
 
 def main(argv=None) -> int:
-    ap = ltw_exit.UsageParser(description="四锚点版本一致性机检")
+    ap = ltw_exit.UsageParser(description="五锚点版本一致性机检")
     ap.add_argument("--selftest", action="store_true", help="跑内置用例再检查真实树")
     ap.add_argument("--root", default=None, help="技能根（默认脚本所在仓库）")
     args = ap.parse_args(argv)
@@ -168,10 +186,10 @@ def main(argv=None) -> int:
             print("FAIL [E-VERSION-ANCHOR] %s :: %s" % (name, why))
         return ltw_exit.EXIT_VIOLATION
     if not ok:
-        print("FAIL [E-VERSION-ANCHOR] 四锚点未全部取到值")
+        print("FAIL [E-VERSION-ANCHOR] 五锚点未全部取到值")
         return ltw_exit.EXIT_VIOLATION
     version = next(iter(values.values()))
-    print("PASS 四锚点一致：%s（%d 处）" % (version, len(values)))
+    print("PASS 五锚点一致：%s（%d 处）" % (version, len(values)))
     return ltw_exit.EXIT_OK
 
 
