@@ -16,12 +16,19 @@ outputs/
 review_inputs/
 .tmp_*.py
 
-# 调研/审计/决议等过程文档，只留本地，不提交
-# docs/agents/ 是仓库协作约定，仍然入库，不受下面规则影响
-docs/research/
-docs/specs/
-# docs/adr/ 例外：ADR 是长期决策记录，要跟着代码走（见 ADR-0001/0002）
-# docs/adr/
+# 调研/规格文档：v9.16.3 曾把 docs/ 档案库整体退役并入 CREDITS.md（commit c8239db），
+# 2026-12-02 起改为【入库】——规格产物是交办事实源，只存本机等于交办时交不出东西。
+# 新口径：事实源 = 仓库内 docs/research/*.md；issue 只承载与讨论，不再有「正文优先」。
+# docs/agents/ 是仓库协作约定，同样入库。
+# docs/adr/ ADR 是长期决策记录，跟着代码走（见 ADR-0001/0002）。
+#
+# 仍然排除（这些不是过程文档，是别的东西）：
+# 抓取的论文网页原文：含第三方版权全文，且 _raw_bangert.txt 实为一个 Cloudflare 挑战页，无内容
+docs/research/_raw_*.txt
+# 484K 二进制快照：Git 不适合存二进制，且会永久留在历史里
+docs/research/**/*.tar.gz
+docs/research/ltw-baseline/snapshots/
+# 审计/设计/决议的过程稿仍留本地：过程记录，不是交办物
 docs/audit-*.md
 docs/design-*.md
 docs/resolution-*.md

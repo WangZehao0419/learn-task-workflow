@@ -1,0 +1,22 @@
+=== MATRIX ===
+01_task_index_--selftest	0	task_index --selftest
+02_progress_check_--selftest	0	progress_check --selftest
+03_scheduler_--selftest	0	scheduler --selftest
+04_kp_sort_--selftest	0	kp_sort --selftest
+05_check_environment_--selftest	0	check_environment --selftest
+06_verify_explanation_--selftest	0	verify_explanation --selftest
+07_prereq_check_--selftest	0	prereq_check --selftest
+08_rule_contract_--selftest	0	rule_contract --selftest
+09_rule_contract_--topology	0	rule_contract --topology
+10_rule_contract_--coverage	0	rule_contract --coverage
+11_rule_contract_--check-tables	0	rule_contract --check-tables
+12_rule_contract_--audit	0	rule_contract --audit
+13_rule_contract_--audit-strict	0	rule_contract --audit-strict
+14_evals_verify-formula-typesetting	0	evals verify-formula-typesetting
+15_evals_verify-marker-rules	0	evals verify-marker-rules
+16_evals_verify-readability	0	evals verify-readability
+17_evals_report-load-footprint	0	evals report-load-footprint
+18_evals_report-load-footprint_--selftest	0	evals report-load-footprint --selftest
+19_evals_report-load-footprint_--check	0	evals report-load-footprint --check
+20_check_environment_(ready)	0	check_environment (ready)
+21_git_diff_--check	0	git diff --check
