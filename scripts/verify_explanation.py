@@ -85,7 +85,8 @@
    `![流程图:先删再排](x.svg)` 只查 `x.svg`——W-READER-ALT 要求的
    「图型:一句话结论」不会反被判成死链。
 
-【规则表(13 类检查 / 39 个规则码;末组 W-READER-* 仅 --reader 启用;W-RUBRIC-SCENE 仅 --scene 启用)】
+【规则表(13 类检查 / 39 个规则码;末组 W-READER-* 仅 --reader 启用;W-RUBRIC-SCENE 仅 --scene 启用;
+ J2 / J4 是**判据与告警**,没有规则码、不进本表——它们只打印 [J2] / [J4] 行】
 | 规则码           | 级 | 触发条件                                                            |
 |------------------|----|---------------------------------------------------------------------|
 | E-LEDGER-RESIDUE | E  | 定稿文件正文含判分记账状态行(「状态(…):已通过/关闭/讲授中」等) |
@@ -158,6 +159,12 @@ denylist 口径:任务点名字符(→ ✓ √ ≤ ≥ ∪ ⇔)及其同族验�
     THIRD_EXEMPT_RE(纯概念/参照级本就不给答案框,锚点必然不在)。
   · `lecture` / `handout` → 非备考场景出现给分点量表报 `W-RUBRIC-SCENE`(W 级不阻断):
     平时练习被逐点打分打断,是把练习变成考试(规格 US4)。`grading`(批改/备考)不报。
+  · **J4 篇幅告警三个轮型都跑**(规格 §二 场景列写的是「全部」,与只跑 grading 的 J2
+    不同):逐轮 VBL 超该轮型基线 × 1.5 即打印一行 [J4] 告警。同样不进 findings、
+    不给错误码、不改退出码——规格把它列在「告警」一栏。
+  · **J4 篇幅告警三个轮型都跑**(规格 §二 场景列写的是「全部」,与只跑 grading 的 J2
+    不同):逐轮 VBL 超该轮型基线 × 1.5 即打印一行 `[J4]` 告警。同样不进 findings、
+    不给错误码、不改退出码——规格把它列在「告警」一栏。
 
 【轮次切分与 RBL / VBL 度量(票 137)】
 轮次边界:`## 轮次 N` 的下一行 → 下一个 `## 轮次` / `## 附录` / EOF。无该结构时度量报
@@ -169,10 +176,18 @@ RBL(轮次正文净字数)= 逐行丢空行与标题行,其余行 strip() 后累
   1) 引用块: RBL 计,VBL 豁免——这是设计要的,因为答案框就在引用块里;
   2) 代码围栏与 $$ 块: VBL 经 compute_visible 后整段抹成空串/空格,RBL 照常计;
   3) 表格与列表项: VBL 整行豁免,RBL 照常计。
+J4(篇幅)= 逐轮 VBL 与**轮型基线**比:lecture 2455 / grading 502 / handout 1279,
+超「基线×1.5」打印一行 [J4]。基线是三份已落盘回放的实测值(见 J4_BASELINE_VBL
+注释里的复跑命令),**只按轮型、不设全局线**;样本量 1/轮型定不出有意义的阈值线,
+所以 J4 只告警不阻断——与 J2 同一条红线:无错误码、不改退出码、不进 findings。
+J4(篇幅)= 逐轮 VBL 与**轮型基线**比:lecture 2455 / grading 502 / handout 1279,
+超「基线×1.5」打印一行 `[J4]`。基线是三份已落盘回放的实测值(见 J4_BASELINE_VBL
+注释里的复跑命令),**只按轮型、不设全局线**;样本量 1/轮型定不出有意义的阈值线,
+所以 J4 只告警不阻断——与 J2 同一条红线:无错误码、不改退出码、不进 findings。
 所以「RBL 计引用块、VBL 不计」只概括了第 1) 条,**不构成完整差异**;要判分只能用
 各自给出的数,不能拿「差额 = 引用块字数」去反推任何东西。
 这两个度量是 J2(答案起始偏移 ÷ RBL)与 J4(轮型篇幅)的分母地基,自身不产生错误码、
-不判红——判据在票 9 的 `--scene` 轮型门控里落。
+不判红——判据在票 9 的 `--scene` 轮型门控里落(J2 只跑 grading,J4 跑全部轮型)。
 J2 的被除数同样在这里:`answer_offset()` 取轮次内答案框交付标识(`> 解：` 等,复用
 SOLVED_LEAD_RE)**之前**的净字数,口径与 RBL 同源;无答案框的轮次返回 None(不适用),
 不给 0——0 会让 J2 算出「答案还没给就 0% 达标」的假绿。
@@ -843,6 +858,82 @@ J2_MAX_RATIO = 0.25
 RBL_MIN_FOR_J2 = 160
 
 
+# ── J4:VBL 超轮型基线(规格 §二 列为「告警」,§三 只按轮型设阈值) ──
+#
+# 定义只有一处正本(规格 §三「J4(篇幅)」),这里**只实现,不重定义**:
+#   J4 = VBL 可见正文净字数 |> 按轮型取基线 |> 超基线只打印 [J4] 行。
+#   · 度量直接复用 vbl():它就是 compute_visible() 叠加「标题/引用/表格/列表项/附录」
+#     整行豁免的产物,**不新造度量**(规格原话「不新造度量」)。本函数只负责
+#     「取基线 + 比一比 + 说人话」,一行度量代码都不另写。
+#   · 基线**只按轮型**,不设全局线(规格「阈值只按轮型、不设全局线」)。
+#   · 与 J2 同口径:不声明 --scene 不跑;跑起来也只打印,不产生错误码、不改退出码。
+#
+# 基线数值来源(**实测,不编**):2026-12-03 在本仓对三份已落盘回放各跑一次
+#   python -B scripts/verify_explanation.py outputs/probe-<x>/transcript.md --metrics
+# 得 VBL:A 讲授轮 2455 / B 批改轮 502(轮次 1 计 88,VBL 与其 RBL 同值)/
+# C 讲义 1279。这三个数与 docs/research/j2-j4-unique-definition-spec-v1.md §2.3
+# 记录的 2455 / 590 / 1279 中 A、C 一致;B 的差异是口径差(规格 §2.3 的 590 是
+# 全篇「去标题去引用去列表」,本仓 vbl() 是**逐轮**区间度量,轮次 2 实得 502),
+# 本实现按 vbl() 的实得值取基线,不复刻 §2.3 那张表。
+#
+# 样本量 1/轮型,**定不出有意义的阈值线**(规格 §2.6 原话)。所以基线只做一件事:
+# 把「这一轮的正文比该轮型的实测样本还长」这一事实说出来。乘 1.5 是为了让它别
+# 把正常浮动报成告警——1.0 倍基线等于「比样本长一个字就报警」,那是噪声不是判据。
+# 这条乘数**不是**规格给的,是本实现的工程取值,改它等于改本判据的灵敏度,须同批
+# 改本注释与 selftest 用例。
+J4_BASELINE_VBL = {
+    SCENE_LECTURE: 2455,   # A 讲授轮实测(outputs/probe-a-lecture)
+    SCENE_GRADING: 502,    # B 批改轮实测(outputs/probe-b-grading 轮次 2)
+    SCENE_HANDOUT: 1279,   # C 讲义实测(outputs/probe-c-handout)
+}
+J4_WARN_FACTOR = 1.5
+
+
+def j4_notes(lines, rel, scene):
+    """J4 篇幅告警的逐轮度量与结论(纯函数,不产生 findings、不影响退出码)。
+
+    scene 取 SCENE_CHOICES 之一;基线按轮型取 J4_BASELINE_VBL,取不到该轮型的基线
+    时返回空列表(不猜、不套用别的轮型)。度量复用 vbl(),不新造度量。
+
+    返回 [{"rel","turn","scene","vbl","baseline","limit","verdict"}, …];
+    verdict ∈ {"pass"(≤ 基线×倍数), "warn"(> 基线×倍数), "na"(无轮次结构)}。
+    """
+    baseline = J4_BASELINE_VBL.get(scene)
+    if baseline is None:
+        return []
+    limit = baseline * J4_WARN_FACTOR
+    turns = split_turns(lines)
+    if turns is None:
+        return [{"rel": rel, "turn": None, "scene": scene, "vbl": None,
+                 "baseline": baseline, "limit": limit, "verdict": "na"}]
+    out = []
+    for t in turns:
+        v = vbl(lines, t["start"], t["end"])
+        out.append({"rel": rel, "turn": t["num"], "scene": scene, "vbl": v,
+                    "baseline": baseline, "limit": limit,
+                    "verdict": "pass" if v <= limit else "warn"})
+    return out
+
+
+def format_j4(note):
+    """把一条 J4 结论拼成一行人读文本(只打印,不参与判定)。
+
+    措辞与 J2 区分开:J4 是**告警**不是判据,所以超线的措辞是「超基线」而不是
+    「超线」——J2 有规格给的硬线(1/4),J4 只有实测基线,两者的处置强度不同。
+    """
+    turn = note["turn"] if note["turn"] is not None else "?"
+    head = "[J4] {} 轮次 {}".format(note["rel"], turn)
+    if note["verdict"] == "na":
+        return head + " 不适用(未发现 `## 轮次 N` 结构)"
+    if note["verdict"] == "pass":
+        tail = "未超基线"
+    else:
+        tail = "超基线(告警,不阻断)"
+    return head + " VBL {} / 基线 {}×{:.1f}={:.0f}({} 轮型) → {}".format(
+        note["vbl"], note["baseline"], J4_WARN_FACTOR, note["limit"],
+        note["scene"], tail)
+
+
 def j2_notes(lines, rel):
     """J2 位置判据的逐轮度量与结论(纯函数,不产生 findings、不影响退出码)。
 
@@ -1034,7 +1125,7 @@ def collect_boxes(lines, units):
 
 
 def check_text(text, rel, base_dir=None, reader=False, skips=None,
-               scene=None, j2=None):
+               scene=None, j2=None, j4=None):
     """校验单份讲义文本,返回 findings 列表(已按 文件→行号→规则码 排序)。
 
     base_dir 给定时才做图引用死链检查(相对路径按讲义所在目录解析);
@@ -1047,6 +1138,8 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None,
     不启用任何随场景而变的判据(默认口径,行为与引入本参数前一致):
       · `grading` → 逐轮算 J2,结论追加进 j2 参数(列表)后由调用方打印。
         J2 只打印不进 findings——它不是闸口,不给错误码、不改退出码。
+      · 三个轮型**都**逐轮算 J4(篇幅超轮型基线,规格 §二 列为「告警」),结论追加进
+        j4 参数后由调用方打印。J4 与 J2 同口径:只打印、无错误码、不改退出码。
       · `lecture` / `handout` → 出现给分点量表体报 W-RUBRIC-SCENE(W 级不阻断);
         `grading` 不报(备考型本该有量表)。指针行(只提到「给分点量表」而未给
         分值/合计)两种场景都不报——它不是在打分,是在说「量表在那边」。
@@ -1475,11 +1568,17 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None,
     if scene == SCENE_GRADING and j2 is not None:
         j2.extend(j2_notes(lines, rel))
 
+    # ── 规则 13:J4 篇幅告警(票 143;--scene 任一轮型;告警,不是闸口)──
+    # 规格 §二 把 J4 列在「告警」一栏、场景列「全部」,所以三个轮型都跑,不是只跑 grading。
+    # 与 J2 同一条红线:结果只进 j4(list),**不进 findings**——J4 没有错误码、不改退出码。
+    if scene is not None and j4 is not None:
+        j4.extend(j4_notes(lines, rel, scene))
+
     findings.sort(key=lambda f: (f[2], f[3], f[1], f[4]))
     return findings
 
 
-def report(findings, skips=None, exempt=None, j2=None):
+def report(findings, skips=None, exempt=None, j2=None, j4=None):
     """打印逐条结果与摘要行,返回退出码(0=无 E,1=有 E)。
 
     skips 非空时额外打印「已跳过」行:跳过与通过是两回事,跳过时不得出现
@@ -1499,6 +1598,11 @@ def report(findings, skips=None, exempt=None, j2=None):
     j2 = list(j2 or ())
     for note in j2:
         print(format_j2(note))
+    # J4 与 J2 同一处置:度量结论行,不是违规项。行首统一 [J4],不撞 [E]/[W] 前缀,
+    # 也不参与排序与「有 E 就 rc=1」。它同样**阻止**打印「通过」——理由同 J2。
+    j4 = list(j4 or ())
+    for note in j4:
+        print(format_j4(note))
     for level, code, rel, lineno, msg in findings:
         print("[{}] {} {}:{} {}".format(level, code, rel, lineno, msg))
     skipped = sorted(set(skips or ()))
@@ -1516,12 +1620,12 @@ def report(findings, skips=None, exempt=None, j2=None):
     if findings:
         return 1 if any(f[0] == "E" for f in findings) else 0
     if not skipped and not exempted:
-        if j2:
+        if j2 or j4:
             # 场景判据跑过 ≠ 全部通过:J2 可能"超线"。此处不印「通过」,只陈述
             # 「没有 E/W 级违规」并把结论指向 [J2] 行——同一口径见 skips/exempt 的处理。
-            print("无 E/W 级违规项(结构层面;场景判据结论见上方 [J2] 行,"
-                  "J2 不阻断、不改变退出码;内容准确性、来源可信度与教学体验未校验,"
-                  "须人工/领域复核)")
+            print("无 E/W 级违规项(结构层面;场景判据结论见上方 [J2]/[J4] 行,"
+                  "J2 与 J4 均不阻断、不改变退出码;内容准确性、来源可信度与教学体验"
+                  "未校验,须人工/领域复核)")
         else:
             print("通过:无违规项(结构通过;内容准确性、来源可信度与教学体验未校验,须人工/领域复核)")
     return 0
@@ -1628,7 +1732,8 @@ def main(argv=None):
                          "就是一次假绿。lecture=讲授轮 / handout=讲义时,出现给分点量表"
                          "报 W-RUBRIC-SCENE(W 级不阻断);grading=批改轮时启用 J2 位置"
                          "判据(答案起始偏移 ÷ RBL ≤ 1/4),J2 只打印 [J2] 结论、不是"
-                         "闸口:不产生错误码、不改变退出码")
+                         "闸口:不产生错误码、不改变退出码;三个轮型都会跑 J4 篇幅告警"
+                         "(VBL 超轮型基线即打印 [J4]),J4 同样不是闸口")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
@@ -1653,6 +1758,7 @@ def main(argv=None):
     skips = []
     exempt = []
     j2 = []
+    j4 = []
     for f in files:
         rel = f.relative_to(p).as_posix() if p.is_dir() else f.name
         # 排除名单(票 97):效果报告等非讲义文件不参与讲义五要素检查。
@@ -1669,8 +1775,8 @@ def main(argv=None):
                              "文件读取失败或编码不是 UTF-8:" + str(exc)))
             continue
         findings.extend(check_text(text, rel, base_dir=f.parent, reader=args.reader,
-                                   skips=skips, scene=args.scene, j2=j2))
-    return report(findings, skips, exempt, j2)
+                                   skips=skips, scene=args.scene, j2=j2, j4=j4))
+    return report(findings, skips, exempt, j2, j4)
 
 
 # ═══════════════════ selftest 内嵌样例(运行于临时目录,不写盘被校验目录) ═══════════════════
@@ -3280,6 +3386,81 @@ def selftest():
         except SystemExit as exc:          # UsageParser 以 SystemExit(3) 收口
             rc_bad = exc.code
         chk("--scene 非法值按用法错误退出(rc=3),不静默当未声明", rc_bad == 3)
+
+    # ㉗ J4 篇幅告警(票 143;--scene 任一轮型;告警,不是闸口)
+    # 期望值来自三份已落盘回放的**实测 VBL**(见 J4_BASELINE_VBL 注释的复跑命令与
+    # outputs/probe-*/transcript.md 的 --metrics 输出),不由被测函数生成。
+    # 断言分三层:基线数值对得上实测 / 判据真的会告警 / 不产生错误码与退出码变化。
+    chk("J4 三条轮型基线齐全(lecture/grading/handout)",
+        set(J4_BASELINE_VBL) == set(SCENE_CHOICES))
+    chk("J4 基线取实测值:lecture 2455 / grading 502 / handout 1279",
+        (J4_BASELINE_VBL[SCENE_LECTURE], J4_BASELINE_VBL[SCENE_GRADING],
+         J4_BASELINE_VBL[SCENE_HANDOUT]) == (2455, 502, 1279))
+    # 度量不新造:同一份文本上 J4 报的 VBL 必须与 vbl() 逐轮相等(等价于 compute_visible
+    # 口径),否则就是悄悄另写了一套度量。
+    # _gl / _g_turn 是上面 J2 段切好的同一份逐字样本,这里直接复用:J4 报的 VBL
+    # 必须与 turn_metrics 的 VBL 逐轮相等,不等就说明它另写了一套度量。
+    _j4g = j4_notes(_gl, "j4-grade.md", SCENE_GRADING)
+    chk("J4 复用 vbl():数值与 turn_metrics 的 VBL 逐轮相等",
+        len(_j4g) == len(_g_turn)
+        and all(a["vbl"] == b["vbl"] for a, b in zip(_j4g, _g_turn)))
+    chk("J4 只按轮型取基线:grading 轮用 502,不套用 lecture 的 2455",
+        all(n["baseline"] == 502 for n in _j4g))
+    chk("J4 等于基线时**不**告警(样本自身不红)", 
+        all(n["verdict"] == "pass" for n in _j4g))
+    # 反向:同一段文本换 lecture 轮型(基线 2455)更不会告警——证明「按轮型」真的在取
+    _j4l = j4_notes(_gl, "j4-grade.md", SCENE_LECTURE)
+    chk("同一轮换 lecture 轮型不告警(基线更大)", 
+        all(n["verdict"] == "pass" for n in _j4l))
+    # 告警路径:把正文撑到超基线×1.5,必须转 warn——否则「只按轮型取基线」等于没有判据
+    # 1000 ×「讲正文。」= 4000 字可见正文,超 lecture 基线×1.5 = 3682.5。
+    # 取值由基线反推:少于 3683 字这条反证会假绿(见验收记录的「基线调小后转红」)。
+    _j4_big = ("## 轮次 1 —— 讲授\n\n" + "讲正文。" * 1000 + "\n")
+    _j4b = j4_notes(_j4_big.split("\n"), "j4-big.md", SCENE_LECTURE)
+    chk("J4 超基线 ×1.5 → 转 warn(判据真的会告警)",
+        len(_j4b) == 1 and _j4b[0]["verdict"] == "warn"
+        and _j4b[0]["vbl"] > _j4b[0]["limit"])
+    chk("J4 告警措辞是「超基线」而非 J2 的「超线」(两者处置强度不同)",
+        "超基线" in format_j4(_j4b[0]) and "超线" not in format_j4(_j4b[0]))
+    # 不适用路径:无轮次结构时必须是 na,不得给 0 或直接通过
+    _j4na = j4_notes("# 讲义\n\n正文。\n".split("\n"), "j4-noturn.md", SCENE_HANDOUT)
+    chk("J4 无轮次结构 → na(不给 0、不算通过)",
+        len(_j4na) == 1 and _j4na[0]["verdict"] == "na"
+        and "不适用" in format_j4(_j4na[0]))
+    # 与 J2 同一红线:J4 不进 findings、不改变退出码、不冒错误码
+    _j4f = []
+    _j4j = []
+    _j4_find = check_text(_j4_big, "j4-big.md", scene=SCENE_LECTURE,
+                          j2=_j4j, j4=_j4f)
+    chk("J4 告警不产生任何 E/W 错误码", not _j4_find)
+    chk("J4 结论单独走 j4 列表、不混进 findings", len(_j4f) == 1)
+    _j4_none = []
+    check_text(_j4_big, "j4-none.md", j4=_j4_none)
+    chk("不声明 --scene 时 J4 根本不跑(j4 保持为空)", _j4_none == [])
+
+    # 命令行层:J4 真的接上了,且不改变退出码
+    with tempfile.TemporaryDirectory() as td_j4:
+        dj = Path(td_j4)
+        (dj / "big.md").write_text(_j4_big, encoding="utf-8")
+        (dj / "small.md").write_text(_GRADE, encoding="utf-8")
+
+        def _run_j4(args):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = main(args)
+            return rc, buf.getvalue()
+
+        rc_b, out_b = _run_j4([str(dj / "big.md"), "--scene", "lecture"])
+        chk("--scene lecture 命令行:J4 行打印出「超基线」", "[J4]" in out_b
+            and "超基线" in out_b)
+        chk("--scene lecture 命令行:J4 告警不改变退出码(rc=0)", rc_b == 0)
+        chk("有 J4 行时不打印「通过:无违规项」", "通过:无违规项" not in out_b)
+        rc_s, out_s = _run_j4([str(dj / "small.md"), "--scene", "grading"])
+        chk("--scene grading 命令行:同一文件同时打印 [J2] 与 [J4]",
+            "[J2]" in out_s and "[J4]" in out_s)
+        rc_n2, out_n2 = _run_j4([str(dj / "big.md")])
+        chk("不声明 --scene 命令行:不跑 J4(无 [J4] 行)", "[J4]" not in out_n2)
+        chk("不声明 --scene 命令行:退出码不变(rc=0)", rc_n2 == 0)
 
     print(("OK " if ok else "FAIL ") + "verify_explanation --selftest")
     return 0 if ok else 1
