@@ -26,7 +26,7 @@
 
 **总量声明**（本行是机检断言的锚点，恰好出现一次；改数字必须同时改 `scripts/rule_contract.py` 的常量与契约）：
 
-- 码表总数：134（E 61 + W 73）
+- 码表总数：135（E 61 + W 74）
 - 规则编号总数：11 条线 / 50 条子判据
 
 两组数字都由 `rule_contract.py --registry-check` 双向对拍：文档里的码集合与规则编号集合必须**等于**契约递归收集的结果（少一条或多一条都红），声明数字必须同时等于契约实测与代码常量。为什么把总数也做成断言：这个数字已经漂过三次（116 → 126 → 128 → 129），三次都是文档落后于契约、而脚本照常全绿；第三次是票 103 补上 `W-EFFECT-DENOMINATOR` 时抓出来的。
@@ -139,6 +139,7 @@
 | verify_explanation | `W-EMPHASIS-IN-CODE` | 行内代码、代码块、公式内的强调标记不会渲染，学员看到字面星号；确需展示字面字符时先声明 |
 | verify_explanation | `W-TABLE-COLUMNS` | 表格列数超限：聊天轮 >3 列、讲义 >4 列；超限改列表或拆表 |
 | verify_explanation | `W-NO-TIER` / `W-PARSE-ECHO` | 讲义单元缺 tier 标签 / ② 解析与 ③ 答案框有连续 ≥12 字完全相同子串（W 级不阻断；只拦照抄式复述，换词重述抓不到，通过不等于合规） |
+| verify_explanation | `W-RUBRIC-SCENE` | 非备考场景（`--scene lecture` / `--scene handout`）出现给分点量表：平时练习被逐点打分 = 把练习变成考试（规格 US4）。**仅 `--scene` 显式声明时判**，不声明不启用；W 级不阻断。J2 位置判据（`--scene grading`）同样在此脚本，但它是**判据不是闸口**——只打印 `[J2]` 结论，不产生错误码、不改变退出码，因此不进本码表 |
 | rule_contract | `E-CONTRACT-MISSING` / `E-CONTRACT-INVALID` | 契约缺失 / 畸形 |
 | report_load_footprint | `E-LOAD-STRUCT` | 加载结构不成立：场景文件缺失、同一场景混用多个令牌、补读小节不存在 |
 | prereq_check | `E-LIST-MISSING` / `E-LIST-EMPTY` / `E-SCAN-MISSING` / `W-TERM-UNTAUGHT` | 清单缺失 / 清单零可用行 / 扫描文件缺失；`W-TERM-UNTAUGHT` 为术语对账逐条违规提示（stderr），exit 1 |

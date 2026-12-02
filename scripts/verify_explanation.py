@@ -85,7 +85,7 @@
    `![流程图:先删再排](x.svg)` 只查 `x.svg`——W-READER-ALT 要求的
    「图型:一句话结论」不会反被判成死链。
 
-【规则表(13 类检查 / 38 个规则码;末组 W-READER-* 仅 --reader 启用)】
+【规则表(13 类检查 / 39 个规则码;末组 W-READER-* 仅 --reader 启用;W-RUBRIC-SCENE 仅 --scene 启用)】
 | 规则码           | 级 | 触发条件                                                            |
 |------------------|----|---------------------------------------------------------------------|
 | E-LEDGER-RESIDUE | E  | 定稿文件正文含判分记账状态行(「状态(…):已通过/关闭/讲授中」等) |
@@ -97,6 +97,7 @@
 | E-BOX-EMPTY      | E  | 交付标识段去标识与标点后为空,或只剩「略/见教材/同上/自行体会」等占位词(20 字内) |
 | E-RUBRIC-SUM     | E  | 给分点量表各点分值之和 ≠ 声明合计(两项齐全才判,缺项不报)          |
 | W-RUBRIC-SOURCE  | W  | 给分点量表未标性质(缺「训练量表」或「官方」字样)                     |
+| W-RUBRIC-SCENE   | W  | 非备考场景(声明 lecture/handout)写了给分点量表——练习轮不该被打分打断;仅 --scene 显式声明 |
 | W-SELFTEST-EMPTY | W  | 自测/检验答案区只有占位词(略/见教材/同上)或整区为空,学员无法对答案 |
 | W-SELFTEST-MISSING | W | 有自测/检验题面区(标题见规则 10),但其后无同族/通用答案区(答案无处可查;开放/动手检验须写「- 检验说明:」显式豁免) |
 | E-BOX-WRAP       | E  | 答案框段内断行拆断了行内 `$…$` / code span(渲染直接损坏)            |
@@ -140,7 +141,23 @@ denylist 口径:任务点名字符(→ ✓ √ ≤ ≥ ∪ ⇔)及其同族验�
 跳过时打印「已跳过 N 个文件(不在讲义校验范围)」而不打印「通过」——跳过 ≠ 通过(票 66)。
     python verify_explanation.py <材料目录|单文件.md> --reader  # 加跑读者版 W 级可读性检查(不阻断)
     python verify_explanation.py <材料目录|单文件.md> --metrics # 只打印每轮 RBL / VBL(票 137)
+    python verify_explanation.py <材料目录|单文件.md> --scene grading  # 声明场景,启用随场景而变的判据
     python verify_explanation.py --selftest            # 内嵌样例自检(临时目录,不写盘被校验目录)
+
+【--scene 场景声明(票 143)】
+取值:`lecture`(讲授轮)/ `grading`(批改轮)/ `handout`(讲义)。
+**不声明时一律不启用随场景而变的判据**,行为与未引入本参数前逐字节一致——这是明确的
+默认,不是静默猜测:脚本不会从文本里"猜"这是批改还是讲义,猜错一次就是一次假绿。
+想判场景相关项,用显式声明。--help 与本段同时写明这条口径。
+声明后启用两类判据:
+  · `grading` → **J2 位置判据**(答案起始偏移 ÷ RBL ≤ 1/4)。J2 **只是判据,不是闸口**:
+    命中不产生错误码、不改变退出码,只在输出里打印一行 `[J2]` 度量结论。理由:规格
+    (explanation-quality-handoff-spec-v1)把它列在「判据(不阻断)」一栏,且它量的是
+    版面位置而非正确性——把它升成 E 级就等于给"答案放得靠后"判死,本仓没人能背书。
+    另有两处记「不适用」不判:RBL < 160 字(样本太短,比例无意义)、该轮命中
+    THIRD_EXEMPT_RE(纯概念/参照级本就不给答案框,锚点必然不在)。
+  · `lecture` / `handout` → 非备考场景出现给分点量表报 `W-RUBRIC-SCENE`(W 级不阻断):
+    平时练习被逐点打分打断,是把练习变成考试(规格 US4)。`grading`(批改/备考)不报。
 
 【轮次切分与 RBL / VBL 度量(票 137)】
 轮次边界:`## 轮次 N` 的下一行 → 下一个 `## 轮次` / `## 附录` / EOF。无该结构时度量报
@@ -791,6 +808,93 @@ def turn_metrics(lines):
                  vbl=vbl(lines, t["start"], t["end"])) for t in turns]
 
 
+# ═══════════ 场景声明与 J2 位置判据(票 143:--scene 轮型门控) ═══════════
+#
+# ── 为什么 --scene 不声明就什么都不变 ──
+# 场景是**输入**(这一轮到底是批改还是讲授),不是能从正文里稳定推断出来的量。谁提供它:
+# 调用方。脚本能做的只有一件事——把机器判不了的东西留给显式声明,并且**不猜**。
+# 「猜」的代价不是多一次误报,是把一处判据变成一处假绿:猜成 grading 时讲义被套上
+# 批改轮的 1/4 线,J2 说合格,而那份材料根本没有人要读答案。
+# 所以默认值是 None,除 --scene 显式给出外,下面两类判据一条都不启用。
+SCENE_LECTURE = "lecture"      # 讲授轮
+SCENE_GRADING = "grading"      # 批改轮(含备考型)
+SCENE_HANDOUT = "handout"      # 讲义
+SCENE_CHOICES = (SCENE_LECTURE, SCENE_GRADING, SCENE_HANDOUT)
+# 非备考场景:平时练习/讲授/讲义不该出现逐点打分(规格 US4「练习不被打分打断」)。
+SCENE_NON_EXAM = (SCENE_LECTURE, SCENE_HANDOUT)
+
+# ── J2:答案起始偏移 ÷ RBL ≤ 1/4 ──
+#
+# 定义只有一处正本(references/assessment.md「J2 口径」),这里**只实现,不重定义**:
+#   被除数 = answer_offset():轮次内答案框交付标识(> 解：)之前的净字数,锚点行不计;
+#   分母   = RBL:轮次正文净字数,引用块/表格/列表/公式/代码一律计入;
+#   豁免   = 该轮命中 THIRD_EXEMPT_RE(纯概念/参照级本就不给答案框)记「不适用」。
+#
+# 红线(实现时不得放宽,也不得包装成闸口):
+#   ① **J2 是判据,不是闸口。** 它没有错误码,不进 findings,不改变退出码——只打印
+#      [J2] 行。规格把它列在「判据(不阻断)」一栏;把它升成 E 级等于给「答案放得
+#      靠后」判死,而本仓没有任何证据支持这条处置强度。想让它挡人,先说清挡的是谁。
+#   ② **不新增 E 级码**:任何「给 J2 配一个 E-…」的改动都会把 ① 直接推翻。
+#   ③ 两处「不适用」不是「通过」,措辞里必须出现「不适用」二字,不得省略成 0%。
+#      本仓吃过的假绿就是这一类:量不到写成量到 0,再写成达标。
+#   ④ J2_MAX_RATIO=0.25 与 RBL_MIN_FOR_J2=160 都是**规格给的**(assessment.md
+#      「阈值」/「分母下限守卫」),不是本脚本自定的工程约定——改这两个数等于改规格。
+J2_MAX_RATIO = 0.25
+RBL_MIN_FOR_J2 = 160
+
+
+def j2_notes(lines, rel):
+    """J2 位置判据的逐轮度量与结论(纯函数,不产生 findings、不影响退出码)。
+
+    返回 [{"rel","turn","rbl","offset","ratio","verdict","reason"}, …];
+    verdict ∈ {"pass"(≤1/4), "fail"(>1/4), "na"(不适用)}。无轮次结构时返回单条
+    verdict="na"(未发现轮次结构)——**不是通过**。
+    """
+    out = []
+
+    def na(turn, reason, rbl_v=None, off=None):
+        out.append({"rel": rel, "turn": turn, "rbl": rbl_v, "offset": off,
+                    "ratio": None, "verdict": "na", "reason": reason})
+
+    turns = split_turns(lines)
+    if turns is None:
+        na(None, "未发现 `## 轮次 N` 结构")
+        return out
+    for t in turns:
+        body = "\n".join(lines[t["start"] + 1:t["end"]])
+        rbl_v = rbl(lines, t["start"], t["end"])
+        if THIRD_EXEMPT_RE.search(body):
+            na(t["num"], "该轮命中 ③ 不适用(纯概念/参照级不给答案框)", rbl_v)
+            continue
+        off = answer_offset(lines, t["start"], t["end"])
+        if off is None:
+            na(t["num"], "本轮无答案框交付标识(锚点未出现)", rbl_v)
+            continue
+        if rbl_v < RBL_MIN_FOR_J2:
+            na(t["num"], "RBL %d < 下限 %d 字,比例无意义" % (rbl_v, RBL_MIN_FOR_J2),
+               rbl_v, off)
+            continue
+        ratio = float(off) / float(rbl_v)
+        out.append({"rel": rel, "turn": t["num"], "rbl": rbl_v, "offset": off,
+                    "ratio": ratio,
+                    "verdict": "pass" if ratio <= J2_MAX_RATIO else "fail",
+                    "reason": ""})
+    return out
+
+
+def format_j2(note):
+    """把一条 J2 结论拼成一行人读文本(只打印,不参与判定)。"""
+    turn = note["turn"] if note["turn"] is not None else "?"
+    head = "[J2] {} 轮次 {}".format(note["rel"], turn)
+    if note["verdict"] == "na":
+        detail = " 不适用({})".format(note["reason"])
+    else:
+        detail = " 答案起始偏移 {}/RBL {} = {:.2f}% (线 {:.0%}) → {}".format(
+            note["offset"], note["rbl"], 100.0 * note["ratio"], J2_MAX_RATIO,
+            "达标" if note["verdict"] == "pass" else "超线")
+    return head + detail
+
+
 def parse_doc(lines):
     """划分文档结构:头部/规划区边界、概念单元列表、自测/检验答案区范围(可多区)、定稿标识。"""
     n = len(lines)
@@ -929,7 +1033,8 @@ def collect_boxes(lines, units):
     return boxes
 
 
-def check_text(text, rel, base_dir=None, reader=False, skips=None):
+def check_text(text, rel, base_dir=None, reader=False, skips=None,
+               scene=None, j2=None):
     """校验单份讲义文本,返回 findings 列表(已按 文件→行号→规则码 排序)。
 
     base_dir 给定时才做图引用死链检查(相对路径按讲义所在目录解析);
@@ -937,6 +1042,14 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None):
 
     reader=True 且 skips 给定时,把「没能执行的读者版规则码」追加进 skips——
     跳过必须可判定,不得与通过混为一谈(票 66)。
+
+    scene(票 143)是**场景声明**,取 SCENE_CHOICES 之一或 None。None = 未声明 =
+    不启用任何随场景而变的判据(默认口径,行为与引入本参数前一致):
+      · `grading` → 逐轮算 J2,结论追加进 j2 参数(列表)后由调用方打印。
+        J2 只打印不进 findings——它不是闸口,不给错误码、不改退出码。
+      · `lecture` / `handout` → 出现给分点量表体报 W-RUBRIC-SCENE(W 级不阻断);
+        `grading` 不报(备考型本该有量表)。指针行(只提到「给分点量表」而未给
+        分值/合计)两种场景都不报——它不是在打分,是在说「量表在那边」。
     """
     lines = text.splitlines()
     doc = parse_doc(lines)
@@ -1172,6 +1285,20 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None):
         total_m = TOTAL_RE.search(ln)
         if not total_m and len(scores) < 2:
             continue          # 只是提到「给分点量表」的指针行,不是量表体
+        # 规则 5c:非备考场景写了给分点量表 → W-RUBRIC-SCENE(票 143)。
+        # 只在 --scene 显式声明 lecture/handout 时判:grading(批改/备考)本该有量表,
+        # 不报;未声明场景时整段跳过(默认口径:不猜场景、不改既有行为)。
+        # 位置刻意放在「指针行过滤」之后、「合计/性质两项」之前:判的是**有没有在打分**,
+        # 与合计对不对、有没有标性质是三件事,不得互相代偿(量表合计错了不豁免本条)。
+        # 扩展区豁免沿用规则 5 的同一处判据(in_ext),不为这条另开第二个豁免口径——
+        # 已知边界:扩展区里的量表本条不判,与 E-RUBRIC-SUM/W-RUBRIC-SOURCE 一致。
+        # W 级不阻断:练习被逐点打分是「把练习变成考试」,提示改法,不拦停(规格 US4)。
+        if scene in SCENE_NON_EXAM:
+            add("W", "W-RUBRIC-SCENE", i,
+                "非备考场景(--scene " + str(scene) + ")出现给分点量表——平时练习/讲授/"
+                "讲义逐点打分,会把练习变成考试,学员先看分值再想思路(规格 US4:"
+                "平时练习不被打分打断);删掉分值改「关键步骤 + 验证方式」,或将本文件"
+                "按 --scene grading 声明为批改/备考轮")
         if total_m and len(scores) >= 2:
             total = float(total_m.group(1))
             if abs(sum(scores) - total) > 0.01:
@@ -1341,20 +1468,37 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None):
         elif skips is not None:
             skips.extend(ltw_typography.TEXT_RULE_CODES)
 
+    # ── 规则 12:J2 位置判据(票 143;仅 --scene grading;判据,不是闸口)──
+    # 结果只追加进 j2(list),**不进 findings**:J2 没有错误码、不改退出码、不排序输出。
+    # 规格把 J2 列在「判据(不阻断)」一栏;把它塞进 findings 就等于给它 E/W 级的处置,
+    # 而处置强度没有任何证据背书。要升级处置,先改规格,别在代码里偷偷升。
+    if scene == SCENE_GRADING and j2 is not None:
+        j2.extend(j2_notes(lines, rel))
+
     findings.sort(key=lambda f: (f[2], f[3], f[1], f[4]))
     return findings
 
 
-def report(findings, skips=None, exempt=None):
+def report(findings, skips=None, exempt=None, j2=None):
     """打印逐条结果与摘要行,返回退出码(0=无 E,1=有 E)。
 
     skips 非空时额外打印「已跳过」行:跳过与通过是两回事,跳过时不得出现
     「通过:无违规项」——那会把「没查」伪装成「查过且没问题」(票 66)。
+    j2(票 143)是 J2 位置判据的度量结论列表;有它时逐行打印 [J2],且**阻止**打印
+    「通过:无违规项」——「场景判据超线」不能被一句「通过」盖掉。J2 行不进 findings,
+    也不参与「有 E 就 rc=1」的退出码计算:它是判据,不是闸口。
     exempt(票 97)是被排除名单挡下的文件名列表;它同样**阻止**打印「通过:无违规项」:
     一份都没校验时还报"通过",就是把"没查"再包装一次。措辞与 skips 分开写,
     因为两者跳过的东西不同(一个是读者版规则、一个是整份文件)。
     跳过不改变退出码语义(0=无 E,1=有 E,2=用法/路径错误)。
     """
+    # J2 判据行进 findings **之前**打印:它是度量结论,不是违规项,混进逐条结果会
+    # 被下游 grep 当成错误码。行首统一 [J2],既不与 [E]/[W] 撞前缀,也不参与排序。
+    # 有 J2 行时**不打印**「通过:无违规项」——那份文件的场景判据跑过并可能超线,
+    # 一句「通过」会把「超线未阻断」读成「没问题」(跳过≠通过,同一口径)。
+    j2 = list(j2 or ())
+    for note in j2:
+        print(format_j2(note))
     for level, code, rel, lineno, msg in findings:
         print("[{}] {} {}:{} {}".format(level, code, rel, lineno, msg))
     skipped = sorted(set(skips or ()))
@@ -1372,7 +1516,14 @@ def report(findings, skips=None, exempt=None):
     if findings:
         return 1 if any(f[0] == "E" for f in findings) else 0
     if not skipped and not exempted:
-        print("通过:无违规项(结构通过;内容准确性、来源可信度与教学体验未校验,须人工/领域复核)")
+        if j2:
+            # 场景判据跑过 ≠ 全部通过:J2 可能"超线"。此处不印「通过」,只陈述
+            # 「没有 E/W 级违规」并把结论指向 [J2] 行——同一口径见 skips/exempt 的处理。
+            print("无 E/W 级违规项(结构层面;场景判据结论见上方 [J2] 行,"
+                  "J2 不阻断、不改变退出码;内容准确性、来源可信度与教学体验未校验,"
+                  "须人工/领域复核)")
+        else:
+            print("通过:无违规项(结构通过;内容准确性、来源可信度与教学体验未校验,须人工/领域复核)")
     return 0
 
 
@@ -1470,6 +1621,14 @@ def main(argv=None):
                     help="读者版 P1 可读性检查(W 级、不阻断;仅显式启用)")
     ap.add_argument("--metrics", action="store_true",
                     help="只打印每轮的 RBL / VBL 度量(票 137;判据地基,自身不判红)")
+    ap.add_argument("--scene", default=None, choices=list(SCENE_CHOICES),
+                    metavar="{lecture,grading,handout}",
+                    help="声明本条内容的场景(票 143)。**不声明即默认:不启用任何随场景"
+                         "而变的判据**,行为与引入本参数前一致——脚本不猜场景,猜错一次"
+                         "就是一次假绿。lecture=讲授轮 / handout=讲义时,出现给分点量表"
+                         "报 W-RUBRIC-SCENE(W 级不阻断);grading=批改轮时启用 J2 位置"
+                         "判据(答案起始偏移 ÷ RBL ≤ 1/4),J2 只打印 [J2] 结论、不是"
+                         "闸口:不产生错误码、不改变退出码")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
@@ -1493,6 +1652,7 @@ def main(argv=None):
     findings = []
     skips = []
     exempt = []
+    j2 = []
     for f in files:
         rel = f.relative_to(p).as_posix() if p.is_dir() else f.name
         # 排除名单(票 97):效果报告等非讲义文件不参与讲义五要素检查。
@@ -1509,8 +1669,8 @@ def main(argv=None):
                              "文件读取失败或编码不是 UTF-8:" + str(exc)))
             continue
         findings.extend(check_text(text, rel, base_dir=f.parent, reader=args.reader,
-                                   skips=skips))
-    return report(findings, skips, exempt)
+                                   skips=skips, scene=args.scene, j2=j2))
+    return report(findings, skips, exempt, j2)
 
 
 # ═══════════════════ selftest 内嵌样例(运行于临时目录,不写盘被校验目录) ═══════════════════
@@ -2992,6 +3152,134 @@ def selftest():
         chk("--metrics 对效果报告走同一排除判据", "不在度量范围" in _buf_err.getvalue())
         chk("--metrics 排除后不给数值", "RBL=24" not in out_e)
         chk("--metrics 排除后按未测退出(rc=2)", rc_e == 2)
+
+
+    # ㉕ 场景声明 --scene 与 W-RUBRIC-SCENE(票 143)
+    # 三条边界必须各有一条断言:命中(lecture/handout 报)/ 不命中(grading 不报)/
+    # 不声明(行为与引入本参数前逐条一致)。判据来源:规格 U-D3-c 与 US4「平时练习
+    # 不被打分打断」;期望值写死在这里,不由被测函数生成。
+    _sc_lecture = check_text(FIX_RUBRIC_OK, "sc-lecture.md", scene="lecture")
+    chk("--scene lecture + 给分点量表 → 报 W-RUBRIC-SCENE",
+        len(codes(_sc_lecture, "W-RUBRIC-SCENE")) == 1)
+    # 先取长度再取 [0]:反证时若本条变红,不得因空列表索引而中断后续用例
+    # (中断会让"只有一条红"看起来像"其余都对",那是测试自己制造的假绿)。
+    _sc_hits = codes(_sc_lecture, "W-RUBRIC-SCENE")
+    chk("W-RUBRIC-SCENE 是 W 级、不阻断(无 E)",
+        len(_sc_hits) == 1 and _sc_hits[0][0] == "W"
+        and not [f for f in _sc_lecture if f[0] == "E"])
+    _sc_handout = check_text(FIX_RUBRIC_OK, "sc-handout.md", scene="handout")
+    chk("--scene handout + 给分点量表同样报 W-RUBRIC-SCENE",
+        len(codes(_sc_handout, "W-RUBRIC-SCENE")) == 1)
+    _sc_grading = check_text(FIX_RUBRIC_OK, "sc-grading.md", scene="grading")
+    chk("--scene grading(备考型)+ 量表 → 不报 W-RUBRIC-SCENE",
+        not codes(_sc_grading, "W-RUBRIC-SCENE"))
+    chk("--scene grading 下该文件仍零 E/W", _sc_grading == [])
+    # 指针行(提到「给分点量表」但无分值/合计)不是量表体,三种场景都不报
+    _sc_pointer = FIX_RUBRIC_OK.replace(
+        "- 给分点量表：①移项（2分）；②求根（3分）；合计 5 分（训练量表，非官方细则）",
+        "- 给分点量表见题组文件（本轮不打分）。")
+    chk("指针行不是量表体:不声明与 lecture 均不报 W-RUBRIC-SCENE",
+        not codes(check_text(_sc_pointer, "sc-ptr.md"), "W-RUBRIC-SCENE")
+        and not codes(check_text(_sc_pointer, "sc-ptr.md", scene="lecture"),
+                      "W-RUBRIC-SCENE"))
+    # 场景边界:不声明时与引入本参数前**逐条一致**(不是「大致一样」)
+    chk("不声明 --scene 时同文件零违规(默认不启用场景判据)",
+        check_text(FIX_RUBRIC_OK, "sc-none.md") == [])
+    chk("不声明 --scene 时 W-RUBRIC-SOURCE 结论原样保留、且不冒 W-RUBRIC-SCENE",
+        not codes(check_text(FIX_RUBRIC_NOSRC, "sc-src.md"), "W-RUBRIC-SCENE")
+        and len(codes(check_text(FIX_RUBRIC_NOSRC, "sc-src.md"),
+                      "W-RUBRIC-SOURCE")) == 1)
+    # 两条判据互不代偿:量表合计错(有 E)也照样报 W-RUBRIC-SCENE
+    _sc_badsum = check_text(FIX_RUBRIC_BAD, "sc-badsum.md", scene="lecture")
+    chk("量表合计错误不豁免 W-RUBRIC-SCENE(两条各判各的)",
+        len(codes(_sc_badsum, "E-RUBRIC-SUM")) == 1
+        and len(codes(_sc_badsum, "W-RUBRIC-SCENE")) == 1)
+
+    # ㉖ J2 位置判据(票 143;仅 --scene grading)
+    # 样本 _GRADE 是规格记录的那一轮**逐字内嵌**(RBL 1205 / 偏移 220),期望值来自
+    # 规格 §Further Notes 的复算,不由被测函数生成。
+    _j2 = []
+    _j2_findings = check_text(_GRADE, "j2-grade.md", scene="grading", j2=_j2)
+    chk("--scene grading 跑出 J2 数值:恰 1 条", len(_j2) == 1)
+    chk("J2 结论与规格记录对上:1205 / 220 / 18.26% 达标",
+        _j2[0]["verdict"] == "pass" and _j2[0]["rbl"] == 1205
+        and _j2[0]["offset"] == 220
+        and ("%.2f%%" % (100.0 * _j2[0]["ratio"])) == "18.26%")
+    chk("J2 行文本含 18.26% 与「达标」", "18.26%" in format_j2(_j2[0])
+        and "达标" in format_j2(_j2[0]))
+    # 「J2 不产生 findings」的正确断言是**与不声明的结果逐条相等**,不是"零 findings":
+    # 样本自身有 1 条 W-UNICODE-CHAR(第 29 行的 → 在正文行),它跟 J2 无关。
+    # 断言零 findings 会把这个无关的既有 W 一起否掉,那是断言写错,不是判据有牙。
+    # 顺带把「J2 没有 E」钉死:它没有错误码,退出码只由 E 决定。
+    chk("J2 不产生任何 findings(与不声明场景逐条相等,且无 E)", 
+        _j2_findings == check_text(_GRADE, "j2-grade.md")
+        and not [f for f in _j2_findings if f[0] == "E"])
+    _j2_none = []
+    check_text(_GRADE, "j2-none.md", j2=_j2_none)
+    chk("不声明 --scene 时 J2 根本不跑(j2 保持为空)", _j2_none == [])
+    _j2_lect = []
+    check_text(_GRADE, "j2-lect.md", scene="lecture", j2=_j2_lect)
+    chk("--scene lecture 不启用 J2", _j2_lect == [])
+    # 「不适用」不是「通过」:两种豁免都要出现「不适用」措辞,且 verdict 是 na 不是 pass
+    _J2_SHORT = "## 轮次 1 —— 批改\n\n判词一句。\n\n③ 答案：\n\n> 解：$x=2$。\n"
+    _j2_short = []
+    check_text(_J2_SHORT, "j2-short.md", scene="grading", j2=_j2_short)
+    chk("RBL < 160 记「不适用」不判(短样本比例无意义)",
+        len(_j2_short) == 1 and _j2_short[0]["verdict"] == "na"
+        and "不适用" in format_j2(_j2_short[0])
+        and "下限" in format_j2(_j2_short[0]))
+    _J2_EXEMPT = ("## 轮次 1 —— 批改\n\n③ 不适用（纯概念）\n\n"
+                  + "这一轮是纯概念讲解，没有答案框，正文补足一百六十字以上以便越过 RBL 下限。" * 5
+                  + "\n\n> 解：这里即便出现交付标识也不判。\n")
+    _j2_ex = []
+    check_text(_J2_EXEMPT, "j2-exempt.md", scene="grading", j2=_j2_ex)
+    chk("命中 THIRD_EXEMPT_RE 记「不适用」不判(纯概念本就不给答案框)",
+        _j2_ex and all(n["verdict"] == "na" for n in _j2_ex)
+        and "不适用" in format_j2(_j2_ex[0]))
+    _j2_noturn = []
+    check_text("# 讲义\n\n正文。\n", "j2-noturn.md", scene="grading", j2=_j2_noturn)
+    chk("无轮次结构记「不适用」,不得当成达标",
+        len(_j2_noturn) == 1 and _j2_noturn[0]["verdict"] == "na"
+        and "不适用" in format_j2(_j2_noturn[0]))
+    # 判据有牙齿:答案远在 3/4 之后必须判「超线」——否则 18.26% 达标只是「永远达标」
+    _J2_LATE = ("## 轮次 1 —— 批改\n\n" + "判词。" * 90 + "\n\n③ 答案：\n\n> 解：$x=2$。\n")
+    _j2_late = []
+    check_text(_J2_LATE, "j2-late.md", scene="grading", j2=_j2_late)
+    chk("答案落在 3/4 之后判「超线」(判据不是永远达标)",
+        len(_j2_late) == 1 and _j2_late[0]["verdict"] == "fail"
+        and _j2_late[0]["ratio"] > J2_MAX_RATIO
+        and "超线" in format_j2(_j2_late[0]))
+
+    # 命令行层:--scene 真的接上了,且 J2 不改变退出码
+    with tempfile.TemporaryDirectory() as td_s:
+        ds = Path(td_s)
+        (ds / "grade.md").write_text(_GRADE, encoding="utf-8")
+        (ds / "rubric.md").write_text(FIX_RUBRIC_OK, encoding="utf-8")
+
+        def _run_scene(args):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = main(args)
+            return rc, buf.getvalue()
+
+        rc_g, out_g = _run_scene([str(ds / "grade.md"), "--scene", "grading"])
+        chk("--scene grading 命令行:J2 行打印出 18.26%", "18.26%" in out_g)
+        chk("--scene grading 命令行:J2 不改变退出码(rc=0)", rc_g == 0)
+        chk("有 J2 行时不打印「通过:无违规项」", "通过:无违规项" not in out_g)
+        rc_l, out_l = _run_scene([str(ds / "grade.md"), "--scene", "lecture"])
+        chk("--scene lecture 命令行:不跑 J2(无 [J2] 行)", "[J2]" not in out_l)
+        rc_r, out_r = _run_scene([str(ds / "rubric.md"), "--scene", "lecture"])
+        chk("--scene lecture 命令行:量表文件报 W-RUBRIC-SCENE 且 rc=0",
+            "W-RUBRIC-SCENE" in out_r and rc_r == 0)
+        rc_d, out_d = _run_scene([str(ds / "rubric.md")])
+        chk("不声明 --scene:同一文件零违规、打印「通过」(行为未变)",
+            rc_d == 0 and "通过:无违规项" in out_d and "W-RUBRIC-SCENE" not in out_d)
+        # 非法场景值走用法错误(rc=3),不得静默降级成「未声明」
+        try:
+            rc_bad = main([str(ds / "grade.md"), "--scene", "review"])
+        except SystemExit as exc:          # UsageParser 以 SystemExit(3) 收口
+            rc_bad = exc.code
+        chk("--scene 非法值按用法错误退出(rc=3),不静默当未声明", rc_bad == 3)
 
     print(("OK " if ok else "FAIL ") + "verify_explanation --selftest")
     return 0 if ok else 1

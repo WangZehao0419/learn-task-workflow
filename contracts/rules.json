@@ -1,6 +1,6 @@
 {
  "schema": "ltw-rules/3",
- "version": "9.23.8",
+ "version": "9.23.9",
  "constants": {
   "phases": [
    "接料建档",
@@ -318,6 +318,7 @@
     "W-READER-TABLE",
     "W-READER-TABLE-ALIGN",
     "W-REVIEW-DEBT",
+    "W-RUBRIC-SCENE",
     "W-RUBRIC-SOURCE",
     "W-SECTION-LEVEL",
     "W-SELFTEST-EMPTY",
