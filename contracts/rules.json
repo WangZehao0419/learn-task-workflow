@@ -1,6 +1,6 @@
 {
  "schema": "ltw-rules/3",
- "version": "9.23.6",
+ "version": "9.23.7",
  "constants": {
   "phases": [
    "接料建档",
@@ -298,6 +298,7 @@
     "W-NO-PROPOSED-STATE",
     "W-NO-ROUTE",
     "W-NO-TIER",
+    "W-PARSE-ECHO",
     "W-PROGRESS",
     "W-PROGRESS-MISSING",
     "W-PROGRESS-UNREADABLE",

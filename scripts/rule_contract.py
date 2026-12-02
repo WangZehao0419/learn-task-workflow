@@ -132,9 +132,9 @@ FREEZE_REQUIRED_FIELDS = ("schema", "baseline", "criterion_count", "criteria")
 #   ③ 总数本身是断言：文档声明一组数字、代码钉一组常量，两边都得等于契约实测。
 #      只对拍集合不对拍数字，「129」这类清账数会继续漂而没人发现，而它已经漂过两次。
 REGISTRY_MD = "references/registry.md"
-REGISTRY_CODE_TOTAL = 133
+REGISTRY_CODE_TOTAL = 134
 REGISTRY_CODE_E = 61
-REGISTRY_CODE_W = 72
+REGISTRY_CODE_W = 73
 REGISTRY_REDLINE_LINES = 11
 REGISTRY_CRITERIA_TOTAL = 50
 # 码形态：[EW]-大写段，可多段。前后不得紧贴标识符字符，避免从长串里切出半截码。
@@ -1417,7 +1417,7 @@ def _selftest() -> int:
             assert res["codes_registry"] == REGISTRY_CODE_TOTAL, "总表码数不是钉住的值"
             assert res["criteria_registry"] == REGISTRY_CRITERIA_TOTAL, "总表规则编号数不对"
             return True
-        case("真实总表与契约双向对拍通过（码 133 / 子判据 50）", registry_baseline_ok, True)
+        case("真实总表与契约双向对拍通过（码 134 / 子判据 50）", registry_baseline_ok, True)
 
         # 变异一：从总表删掉一条码 → 红（漏一条也是硬闸）
         def registry_drop_code_red():

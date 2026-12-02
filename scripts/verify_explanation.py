@@ -85,7 +85,7 @@
    `![流程图:先删再排](x.svg)` 只查 `x.svg`——W-READER-ALT 要求的
    「图型:一句话结论」不会反被判成死链。
 
-【规则表(13 类检查 / 36 个规则码;末组 W-READER-* 仅 --reader 启用)】
+【规则表(13 类检查 / 38 个规则码;末组 W-READER-* 仅 --reader 启用)】
 | 规则码           | 级 | 触发条件                                                            |
 |------------------|----|---------------------------------------------------------------------|
 | E-LEDGER-RESIDUE | E  | 定稿文件正文含判分记账状态行(「状态(…):已通过/关闭/讲授中」等) |
@@ -111,6 +111,7 @@
 | E-IMG-READ       | E  | `--reader` 下 SVG 读取失败或编码不是 UTF-8(不受「像不像讲义」约束) |
 | W-EMPHASIS-IN-CODE | W | 强调标记落在行内代码/代码块/公式内,不会渲染成加粗(学员看到字面星号) |
 | W-TABLE-COLUMNS | W | 表格列数超限:聊天轮 >3 列、讲义 >4 列;超限改列表或拆表 |
+| W-PARSE-ECHO     | W  | 同一单元内 ② 解析行正文与 ③ 答案框任一段落有连续 ≥12 个非空白字符完全相同(公式/code 内不计;结论句双侧收尾豁免;只拦照抄式复述,换词重述抓不到——通过不等于合规) |
 | W-READER-HEADING | W  | 读者版标题层级跳级(H1→H3 等);仅 `--reader`                       |
 | W-READER-TABLE   | W  | 读者版表格缺表头分隔行、列数不在 2–4、表头有空列名;仅 `--reader`     |
 | W-READER-ALT     | W  | 读者版图片 alt 为空或只写「示意图/图片」;仅 `--reader`(不受 gate 约束) |
@@ -269,6 +270,104 @@ REQ_RES = (
 )
 # ②③同属「完整示例」,纯概念豁免时一并跳过;①题目、④易错、⑤小结仍须具备
 EXAMPLE_ITEMS = ("② 解析", "③ 答案")
+
+# ── ② 与 ③ 的整段复述(W-PARSE-ECHO;票 141)──
+#
+# 判据:同一概念单元内,② 解析行正文与 ③ 答案框内任一段落,存在**连续 ≥PARSE_ECHO_MIN
+# 个非空白字符完全相同**的子串 → 告警。
+#
+# 红线(实现时不得放宽,也不得包装成更强的判定):
+#   ① **召回率低是设计使然**,不是缺陷。本判据只拦「照抄式复述」;「换词重述」
+#      (同一推导换一套措辞)机器抓不到,属人工判断,**绝不伪装成机器判定**。
+#      通过 W-PARSE-ECHO **不等于合规**,仍须人工过 handout-unit.md 出厂自检第 11 项。
+#   ② PARSE_ECHO_MIN=12 是**工程约定(E5)**,无文献依据;注释与文档里不得引研究为据。
+#      12 的来源只有两条:小于 12 时中文常见短语(「机会成本等于」「开口向上时」)
+#      易误杀;大于 12 时官方范例那种逐句照抄照样抓得到(其照抄远超 12 字)。
+#   ③ W 级**不阻断**:命中不改变退出码(exit 仍只由 E 级决定)。
+#
+# 不参与比对的载体(compute_visible 已等长抹白,再按空白折叠掉):
+#   代码围栏、行内 code span、$…$ / $$…$$ 公式——公式内的「相同」不是复述证据。
+# ③ 段落首行的交付标识(`解：`/`答：`/`代码：` 等)先剥掉:否则所有答案框都会因
+# 「解:」两字多出公共前缀(虽不足 12,但口径上不该计入)。
+#
+# 结论句豁免(**窄口径,只认一种形态**):② 与 ③ 都允许「结论句各出现一次」,而机器
+# 无法判断一句话是不是结论。故只豁免唯一可机械确认的形态——公共片段**同时收在
+# ② 末尾与 ③ 该段末尾,且两侧都还有别的内容**。整段照抄仍报(两侧都没有前缀时
+# 不豁免),只有「②…收尾」与「③…收尾」的同一句被放过。
+PARSE_ECHO_MIN = 12
+PARSE_RE = marker_re("②", "解析")       # ② 标记行(与五要素共用同一套行首规则)
+# ② 行的正文起点:行首列表符 + 可加粗 + `② 解析` + 可选括注 + 冒号之后
+PARSE_BODY_RE = re.compile(
+    r"^\s*" + _ITEM + r"?(?:\*\*)?\s*②\s*解析\s*"
+    r"(?:[（(][^)）]*[)）])?\s*[：:]\s*")
+_ECHO_WS_RE = re.compile(r"\s+")
+_ECHO_EMPH_RE = re.compile(r"[*_]")
+# 片段两端的标点不算「相同字符」:提取出的公共片段常常多带一个收尾句号或起头逗号
+# (「,所以……」),拿它去判「是否落在段末」会假阴性/假阳性各一半。剥掉再判。
+_ECHO_PUNCT = "，,。.；;、：:！!？?…—~～()（）「」『』\"\'"
+
+
+def echo_text(s):
+    """比对用的归一化正文:去强调符、去全部空白(公式与 code 已被抹成空格,随之消失)。"""
+    return _ECHO_EMPH_RE.sub("", _ECHO_WS_RE.sub("", s))
+
+
+def echo_at_end(text, end):
+    """片段之后是否只剩标点(即该片段收在段末)。"""
+    return all(ch in _ECHO_PUNCT for ch in text[end:])
+
+
+def echo_has_prefix(text, start):
+    """片段之前是否还有非标点内容(有才谈得上「后面那句是结论」)。"""
+    return any(ch not in _ECHO_PUNCT for ch in text[:start])
+
+
+def echo_trim_pair(two, three, ai, bi, n):
+    """片段两端的标点**两侧同步**剥掉,返回 (ai, bi, n)。
+
+    必须同步剥:两侧看到的是同一段字符,若只在一边剥,偏移就对不上了。
+    剥完可能不足 PARSE_ECHO_MIN——那说明「相同的部分」其实是标点,不算复述。
+    """
+    lead = 0
+    while lead < n and two[ai + lead] in _ECHO_PUNCT and three[bi + lead] in _ECHO_PUNCT:
+        lead += 1
+    tail = 0
+    while (tail < n - lead and two[ai + n - 1 - tail] in _ECHO_PUNCT
+           and three[bi + n - 1 - tail] in _ECHO_PUNCT):
+        tail += 1
+    return ai + lead, bi + lead, n - lead - tail
+
+
+def echo_overlap(two, three, k=PARSE_ECHO_MIN):
+    """在 two / three 里找一处「连续 ≥k 个字符完全相同」的片段。
+
+    返回 (长度, 片段, two 起点, three 起点);无公共片段则 None。
+
+    为什么先做 k-gram 预筛:任何长度 ≥k 的公共子串**必然包含**一个长度恰为 k 的
+    公共子串(取它自己的前 k 个字符),所以「两侧 k 字窗口有交集」与「存在 ≥k 字
+    公共片段」等价——预筛不会漏判,却把 DP 的 O(n·m) 降成 O(n)。
+    命中后向左右各扩一次取极大,只为把「连续 N 字」报准;N 是**实测到的那一处**的
+    真实长度,不是全文档最长公共子串(后者要 DP,对判据没有增益)。
+    """
+    if len(two) < k or len(three) < k:
+        return None
+    first = {}
+    for j in range(len(three) - k + 1):
+        first.setdefault(three[j:j + k], j)
+    for i in range(len(two) - k + 1):
+        j = first.get(two[i:i + k])
+        if j is None:
+            continue
+        a, b = i, j
+        while a > 0 and b > 0 and two[a - 1] == three[b - 1]:
+            a -= 1
+            b -= 1
+        x, y = i + k, j + k
+        while x < len(two) and y < len(three) and two[x] == three[y]:
+            x += 1
+            y += 1
+        return (x - a, two[a:x], a, b)
+    return None
 TIER_WORDS = ("最小必需", "选学", "后期必用", "参照")
 # 概念单元正文必须用【…】标签承载分层;规划区行按纯文本宽容解析(表格列/列表行)
 TIER_TAG_RE = re.compile(r"【[^】]*(?:最小必需|选学|后期必用|参照)[^】]*】")
@@ -1108,6 +1207,69 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None):
                 "【选学·后期必用(何时用/依赖哪节)】/【参照】(只须知其存在);"
                 "规划区对应行可写纯文本")
 
+    # ── 规则 6b:② 解析与 ③ 答案框的整段复述(W,不阻断;票 141)──
+    # 见 PARSE_ECHO_MIN 处的红线注释:只拦照抄式复述,换词重述抓不到,通过不等于合规。
+    for u in doc["units"]:
+        if in_ext(u["start"]):
+            continue
+        ub = [b for b in boxes
+              if u["start"] <= b["marker_line"] < u["end"] and b["exists"]]
+        if not ub:
+            continue                      # 无 ③ 框(纯概念豁免等):本判据不适用
+        two_text, two_line = "", None
+        for i in range(u["start"], u["end"]):
+            if not PARSE_RE.search(lines[i]):
+                continue
+            m = PARSE_BODY_RE.match(lines[i])
+            if not m:
+                continue                  # ② 标记行未带正文,无从比对
+            two_text = echo_text(vis[i][m.end():])
+            two_line = i
+            break                         # 只认单元内第一条 ② 解析行
+        if two_line is None or len(two_text) < PARSE_ECHO_MIN:
+            continue
+        hit = None
+        for b in ub:
+            for p in b["paras"]:
+                if p["code"]:
+                    continue              # 围栏代码块整段豁免(与 E-BOX-* 同口径)
+                # 首行剥交付标识(`解：`/`答：` 等)后再拼段落正文:标识是版式,不是内容,
+                # 且它出现在每个框里,留着只会给比对添公共前缀。
+                head_body = box_body(vis[p["rows"][0]])
+                lead = LEAD_RE.match(head_body)
+                if lead:
+                    head_body = head_body[lead.end():]
+                three_text = echo_text(
+                    head_body + "".join(vis[r] for r in p["rows"][1:]))
+                hit = echo_overlap(two_text, three_text)
+                if hit is not None:
+                    break
+            if hit is not None:
+                break
+        if hit is None:
+            continue
+        n, frag, ai, bi = hit
+        # 两端标点先剥掉,否则「,所以……」这类片段会多带一个逗号/句号,把收尾判定带偏。
+        ai, bi, n = echo_trim_pair(two_text, three_text, ai, bi, n)
+        if n < PARSE_ECHO_MIN:
+            continue                      # 剥完不足 12 字:只剩标点相同,不算复述
+        frag = two_text[ai:ai + n]
+        # 结论句豁免(窄口径):公共片段同时收在两侧末尾,且两侧都还有别的内容。
+        # 机器判不了「这句是不是结论」,只能判「这段公共片段是不是双侧收尾且两段都
+        # 还有别的话」——整段照抄两侧都没有前缀,照样报。
+        # 「收尾」按语义判:片段之后**只剩标点**才算收尾(否则 ③ 末尾多个句号就判不出
+        # 来);「有别的内容」同理,指片段之前还有非标点字符。
+        if (echo_at_end(two_text, ai + n) and echo_at_end(three_text, bi + n)
+                and echo_has_prefix(two_text, ai) and echo_has_prefix(three_text, bi)):
+            continue
+        add("W", "W-PARSE-ECHO", two_line,
+            "② 解析与 ③ 答案框有连续 " + str(n) + " 字完全相同:"
+            + frag + "——疑似把 ③ 的推导整段复述进 ②;② 只承载判据与决策"
+            "(为什么选这条路、按什么顺序走、卡在哪里),完整推导只在 ③ 出现一次。"
+            "判据见 teaching-method.md「讲解文本密度原则」;若确为结论句重复"
+            "(允许 ②③ 各一次)请人工放行。**本判据只拦照抄式复述,换词重述抓不到,"
+            "通过不等于合规**")
+
     # ── 规则 7:头部疑似重复规则块(体例/排版/约定/格式 泛化)──
     has_pointer = any(POINTER_OK_RE.search(lines[i]) for i in range(doc["header_end"]))
     for i in range(doc["header_end"]):
@@ -1673,6 +1835,69 @@ FIX_BOX_OKSEG = _BOX_SEG + """> 解:第一步。
 - ⑤ 小结:三步法。
 """
 
+# ── ② ③ 整段复述(W-PARSE-ECHO;票 141)──
+# 判据只测「触发与否」,不测语义正确性。四类夹具逐字给出,期望值写死在这里,
+# 不由被测函数生成(否则是照代码再算一遍的同义反复)。
+# 共同片段 24 个非空白字符,ASCII 与汉字混排(判据按字符计,不按字节、不按汉字)
+_ECHO_FRAG = "(x-3)(x+2)=0,解得两根为三与负二"
+
+# ① 照抄:② 把 ③ 的推导整段搬过去 → 报
+FIX_ECHO_COPY = _HEAD + """- ① 题目:一。
+- ② 解析:先分解再定号,十字相乘得{FRAG}。
+- ③ 答案:
+
+> 解:十字相乘得{FRAG}。
+
+- ④ 易错:四。
+- ⑤ 小结:三步法。
+""".format(FRAG=_ECHO_FRAG)
+
+# ② 结论句两现:② 末句与 ③ 末句同一句,两侧都还有别的内容 → 不报
+FIX_ECHO_CONCLUSION = _HEAD + """- ① 题目:一。
+- ② 解析:先看开口方向再取区间,所以原不等式的解集是两根之外全体实数。
+- ③ 答案:
+
+> 解:由图象可知,所以原不等式的解集是两根之外全体实数。
+
+- ④ 易错:四。
+- ⑤ 小结:三步法。
+"""
+
+# ③ 公式内重复:同一公式在 ②③ 各出现一次 → 不报(公式内字符剥除后不计)
+FIX_ECHO_FORMULA = _HEAD + """- ① 题目:一。
+- ② 解析:用平方差公式展开。$x^2-4=(x-2)(x+2)$
+- ③ 答案:
+
+> 解:$x^2-4=(x-2)(x+2)$
+
+- ④ 易错:四。
+- ⑤ 小结:三步法。
+"""
+
+# ④ 边界:同一片段取前 11 字不报、前 12 字报(切片保证「只差一个字」,改基准串不会失准)
+_ECHO_BASE = "开口向上时两根之外本题取正值区间"
+_ECHO_11 = _ECHO_BASE[:11]
+_ECHO_12 = _ECHO_BASE[:12]
+FIX_ECHO_BOUND11 = _HEAD + """- ① 题目:一。
+- ② 解析:先分解。{FRAG11}。
+- ③ 答案:
+
+> 解:{FRAG11}。
+
+- ④ 易错:四。
+- ⑤ 小结:三步法。
+""".format(FRAG11=_ECHO_11)
+
+FIX_ECHO_BOUND12 = _HEAD + """- ① 题目:一。
+- ② 解析:先分解。{FRAG12}。
+- ③ 答案:
+
+> 解:{FRAG12}。
+
+- ④ 易错:四。
+- ⑤ 小结:三步法。
+""".format(FRAG12=_ECHO_12)
+
 # 单步答案只占一段 → 合规(段数不设下限)
 FIX_BOX_ONE = _BOX_SEG + """> 答:B。
 
@@ -2174,6 +2399,36 @@ def selftest():
     r = check_text(FIX_RUBRIC_NOSRC, "rubricsrc.md")
     chk("量表未标性质报 W-RUBRIC-SOURCE 且无 E",
         len(codes(r, "W-RUBRIC-SOURCE")) == 1 and not [f for f in r if f[0] == "E"])
+
+    # ㉑b ② ③ 整段复述(票 141):命中 / 结论句不报 / 公式不报 / 边界 11·12
+    # 期望值写死在夹具处,不由被测函数生成;四条各测一件事,互不替代。
+    r = check_text(FIX_ECHO_COPY, "echocopy.md")
+    chk("②③ 照抄式复述报 W-PARSE-ECHO 且为 W 级不阻断",
+        len(codes(r, "W-PARSE-ECHO")) == 1
+        and codes(r, "W-PARSE-ECHO")[0][0] == "W"
+        and not [f for f in r if f[0] == "E"])
+    chk("②③ 复述报出的行号指向 ② 解析行",
+        codes(r, "W-PARSE-ECHO")[0][3] ==
+        FIX_ECHO_COPY.splitlines().index(
+            "- ② 解析:先分解再定号,十字相乘得" + _ECHO_FRAG + "。") + 1)
+    r = check_text(FIX_ECHO_CONCLUSION, "echoconc.md")
+    chk("结论句 ②③ 各一次不报 W-PARSE-ECHO",
+        not codes(r, "W-PARSE-ECHO"))
+    r = check_text(FIX_ECHO_FORMULA, "echoformula.md")
+    chk("公式内相同片段不报 W-PARSE-ECHO(剥 $…$ 后不计)",
+        not codes(r, "W-PARSE-ECHO"))
+    chk("边界:11 字相同不报",
+        not codes(check_text(FIX_ECHO_BOUND11, "echo11.md"), "W-PARSE-ECHO"))
+    chk("边界:12 字相同报",
+        len(codes(check_text(FIX_ECHO_BOUND12, "echo12.md"), "W-PARSE-ECHO")) == 1)
+    # 跨单元不得命中:概念 1 的 ② 与 概念 2 的 ③ 有同一片段,但不是「同一单元内」
+    _echo_cross = (FIX_ECHO_COPY.split("## 概念 1")[0]
+                   + "## 概念 1 · 甲\n- ① 题目:一。\n- ② 解析:先分解。" + _ECHO_FRAG + "\n"
+                   + "- ③ 答案:\n\n> 解:一步。\n\n- ④ 易错:四。\n- ⑤ 小结:三步法。\n\n"
+                   + "## 概念 2 · 乙\n- ① 题目:二。\n- ② 解析:另一种。\n"
+                   + "- ③ 答案:\n\n> 解:" + _ECHO_FRAG + "\n\n- ④ 易错:四。\n- ⑤ 小结:三步法。\n")
+    chk("跨单元的相同片段不报(只查同一单元内)",
+        not codes(check_text(_echo_cross, "echocross.md"), "W-PARSE-ECHO"))
 
     # ㉒ 自测答案区
     r = check_text(FIX_SELFTEST_PLACEHOLDER, "stempty.md")
