@@ -71,20 +71,23 @@ CI（`.github/workflows/gates.yml`）跑的就是这条命令，没有第二套�
 | **报告项** | 官方 Agent Skills 规范符合度（**只报告，不设闸**） |
 | **明确不作闸口** | 索引机检（已退役）、分册数量、契约是否存在 |
 
-> **红线回归与冷读的执行记录目前都不可复核。** `evals/evals.json` 的
-> `human_cold_read` 为 `未验证`；`redline_regression` 的 11 条 `verdict` 是历史评分留下的底层记录，
-> 其对应的执行记录（第七轮 v7）已按 [票 43](https://github.com/WangZehao0419/learn-task-workflow/issues/43) 退役——
-> 原件与 git 证据冲突，矛盾消除前不计入 P0。按 `evidence_policy`：没有可复核证据的条目不得算「通过」。
+> **红线回归的 v7 执行记录已退役，其中两条在 v9.23.11 重跑过——但只是 AI 侧单评。** `evals/evals.json` 的
+> `human_cold_read` 仍为 `未验证`；`redline_regression` 的 11 条里，第七轮（v7）那批历史评分已按
+> [票 43](https://github.com/WangZehao0419/learn-task-workflow/issues/43) 退役（原件与 git 证据冲突，矛盾消除前不计入 P0）。
+> **RL-09 / RL-11 在票 145（v9.23.11）按当前规则重跑并逐字落盘**，见 `evals/replay-2026-12-03-v9.23.11-five-case.md`；
+> 但那两条与 E01 / E32 / E33 一样，都是 **AI 侧单评——真人双盲 A/B 未做、裁决者 C 未介入**。
+> 所以 P0 主证据要求的「双评 + 三裁」**仍未满足**：可复核的执行记录有了，独立验证没有。
 >
 > 自 9.21.23 起这三块证据（`cases` / `redline_regression` / `trigger_eval`）**全部**带
-> `decided_against_version`，由 `scripts/verify_eval_versions.py` 机检：红线块与触发块的取值都是
-> `unknown`（v7 回放声称的判据与 git 对不上、触发块从未运行），按降级口径视作「未验证」——
+> `decided_against_version`，由 `scripts/verify_eval_versions.py` 机检。截至 v9.23.11：红线块 2 条记 `9.23.11`、
+> 其余 9 条仍 `unknown`；触发块 20 条仍 `unknown`（`runs_done=0`，从未运行）；`cases` 里 3 条记 `9.23.11`，
+> 其余为旧版本或 `unknown`。凡与 `applies_to_version` 不等的按降级口径视作「未验证」——
 > 它们**不会**再挂在「通过」栏里。
 
 ## 维护
 
 - **版本**：`SKILL.md` frontmatter 的 `metadata.version` 与 `contracts/rules.json` 各登记一处；
-  两者是否一致由发版清单人工逐条核对（见 `references/ops.md`「打包与验证」），改一处必改另一处。本次发布升版到 **9.23.10**（SKILL.md 与契约一致）。
+  两者是否一致由发版清单人工逐条核对（见 `references/ops.md`「打包与验证」），改一处必改另一处。本次发布升版到 **9.23.11**（SKILL.md 与契约一致）。
 - **加一门学科**：只在 `references/disciplines/` 加一个 variant 包，不牵动其他文档。
 - **改一条规则**：改它在**正本册**里的那一处；要引用就写指针，不复制条文。
 - **文献与借鉴出处**：见 `CREDITS.md`（维护侧档案，不进运行时上下文）。

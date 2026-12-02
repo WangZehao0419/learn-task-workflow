@@ -1,6 +1,6 @@
 {
  "schema": "ltw-rules/3",
- "version": "9.23.10",
+ "version": "9.23.11",
  "constants": {
   "phases": [
    "接料建档",
