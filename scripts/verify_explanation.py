@@ -138,10 +138,31 @@ denylist 口径:任务点名字符(→ ✓ √ ≤ ≥ ∪ ⇔)及其同族验�
 排除名单(票 97):效果报告(materials/效果报告-<课程名>.md)是评审证据不是讲义,整份跳过;
 跳过时打印「已跳过 N 个文件(不在讲义校验范围)」而不打印「通过」——跳过 ≠ 通过(票 66)。
     python verify_explanation.py <材料目录|单文件.md> --reader  # 加跑读者版 W 级可读性检查(不阻断)
+    python verify_explanation.py <材料目录|单文件.md> --metrics # 只打印每轮 RBL / VBL(票 137)
     python verify_explanation.py --selftest            # 内嵌样例自检(临时目录,不写盘被校验目录)
 
+【轮次切分与 RBL / VBL 度量(票 137)】
+轮次边界:`## 轮次 N` 的下一行 → 下一个 `## 轮次` / `## 附录` / EOF。无该结构时度量报
+「不适用」,`--metrics` 走 rc=2(未测),**不得给 0 冒充数值**。
+RBL(轮次正文净字数)= 逐行丢空行与标题行,其余行 strip() 后累加;引用块 / 表格 /
+列表 / 公式 / 代码**一律计入**。VBL(可见正文净字数)= 复用 compute_visible() 后再豁免
+「标题 / 引用 / 表格 / 列表项 / 附录」整行。
+两者的差异**不止一处**,照实说清(实测 RBL 77 / VBL 6):
+  1) 引用块: RBL 计,VBL 豁免——这是设计要的,因为答案框就在引用块里;
+  2) 代码围栏与 $$ 块: VBL 经 compute_visible 后整段抹成空串/空格,RBL 照常计;
+  3) 表格与列表项: VBL 整行豁免,RBL 照常计。
+所以「RBL 计引用块、VBL 不计」只概括了第 1) 条,**不构成完整差异**;要判分只能用
+各自给出的数,不能拿「差额 = 引用块字数」去反推任何东西。
+这两个度量是 J2(答案起始偏移 ÷ RBL)与 J4(轮型篇幅)的分母地基,自身不产生错误码、
+不判红——判据在票 9 的 `--scene` 轮型门控里落。
+J2 的被除数同样在这里:`answer_offset()` 取轮次内答案框交付标识(`> 解：` 等,复用
+SOLVED_LEAD_RE)**之前**的净字数,口径与 RBL 同源;无答案框的轮次返回 None(不适用),
+不给 0——0 会让 J2 算出「答案还没给就 0% 达标」的假绿。
+
 输出:按 文件路径→行号→规则码 稳定排序,逐条「[级] 码 路径:行号 提示」;末尾摘要行。
-退出码:0 = 无 E(可有 W);1 = 有 E;2 = 用法/路径错误。
+退出码:0 = 无 E(可有 W);1 = 有 E;2 = 用法/路径错误。3 = 未进入判据(缺参数)。
+`--metrics` 是**度量而非判据**,故它只用两档:0 = 量到、2 = 无轮次结构(不适用),
+永不返回 1——它没有「违规」这个概念,给 1 就等于把度量冒充成闸口。
 """
 
 import argparse
@@ -540,6 +561,135 @@ def compute_visible(lines):
                 out[k] = " "
         vis.append("".join(out))
     return vis, fence
+
+
+# ═══════════════════ 轮次切分与 RBL / VBL 度量(票 137) ═══════════════════
+#
+# 这两个度量是 J2(答案起始偏移 ÷ 轮次正文净字数)与 J4(轮型篇幅基线)的唯一分母/被除数。
+# 它们本身**不是判据**,不产生任何错误码:本模块只回答「这一轮有多长」「答案前有多少字」,
+# 判不判由调用方(票 9 的 --scene 轮型门控)决定。
+#
+# ── RBL(轮次正文净字数,Round Body Length)──
+# 逐行丢弃空行与标题行,其余行 strip() 后累加;引用块 / 表格 / 列表 / 公式 / 代码
+# **一律照常计入**。
+#
+# 为什么引用块必须计入:批改轮的答案框本身就是 `>` 引用块。剥掉引用块等于把答案
+# 从分母里删掉,J2 的分母会缩成判词那几十个字,比例反而虚高到接近 100%
+# (规格 §三已用构造反例证伪 VBL 作分母:同一形态 RBL 分母 10.59% vs VBL 分母 100.00%)。
+# 所以 RBL 的定义不是「正文」二字的直觉,是「这一轮学员实际要读的全部字数」。
+#
+# ── VBL(可见正文净字数,Visible Body Length)──
+# 复用上面已有的 compute_visible()(剥代码围栏 / 行内 code / $…$),再与
+# 「标题 / 引用 / 表格 / 列表项 / 附录行」豁免组合,**不新造度量**。
+#
+# 两者的差异**不止「引用块计不计」这一条**(实测同一段 RBL 77 / VBL 6):
+#   引用块、表格、列表项由 VBL 整行豁免;代码围栏与 $$ 块由 compute_visible 抹空。
+# 所以「RBL 计引用块、VBL 不计」只概括了引用块那一条,不能当作完整差异去反推字数。
+# 同一段文本上 RBL ≥ VBL 恒成立,
+# 差额就是「学员要读但不算正文」的那部分(答案框、表格、清单)。
+#
+# ── 已知边界(照实写,不粉饰)──
+# compute_visible 的抹白区间是**等长空格**(下游按位置取尾巴,长度一变就错位,见其
+# docstring)。所以对 vis 行取 len() 时,行内 code 与 $…$ 公式**仍然被计数**——
+# 「剥除」在这一层只保证它们不参与字符集检查,不保证它们不参与计数。这与既有
+# W-READER-LONGLINE 的口径完全一致(那里也是 len(vis) 判 200 字),故不在此处另造一套。
+
+TURN_HEAD_RE = re.compile(r"^##\s*轮次\s*\d+")
+TURN_STOP_RE = re.compile(r"^(?:##\s*轮次\s*\d+|##\s*附录)")
+HEADING_LINE_RE = re.compile(r"^#{1,6}\s")
+# 豁免集**逐字照规格 §三**:「标题 / 引用 / 表格 / 列表项 / 附录」。
+# 不多加一项:图片、分隔线之类若也被豁免,就是自己发明口径,而规格已声明「不新造度量」。
+# 标题与空行在循环里用 HEADING_LINE_RE 与 strip() 先挡掉,故这里只列后三类行首形态。
+VBL_EXEMPT_RE = (
+    re.compile(r"^\s*>"),                        # 引用块(答案框)
+    re.compile(r"^\s*\|"),                      # 表格
+    re.compile(r"^\s*(?:[-*+]|\d+[.、)])\s"),   # 列表项
+)
+
+
+def split_turns(lines):
+    """按 `## 轮次 N` 切出每轮范围;无轮次结构时返回 None(不适用)。
+
+    边界:轮次范围 = `## 轮次 N` 的**下一行** → 下一个 `## 轮次…` / `## 附录` / EOF。
+    标题行本身不属于任何一轮的正文——它记的是轮型与标题,不是学员要读的内容
+    (规格 §Further Notes 的复算:220 与 236 差 16 字,差的正是轮次标题行)。
+
+    返回 [{"num": N, "title": 标题原文, "start": 标题行下标, "end": 结束行下标(不含)}, …]
+    """
+    heads = [i for i, ln in enumerate(lines) if TURN_HEAD_RE.match(ln)]
+    if not heads:
+        return None
+    out = []
+    for i in heads:
+        m = re.search(r"轮次\s*(\d+)", lines[i])
+        end = len(lines)
+        for j in range(i + 1, len(lines)):
+            if TURN_STOP_RE.match(lines[j]):
+                end = j
+                break
+        out.append({"num": int(m.group(1)) if m else None,
+                    "title": lines[i], "start": i, "end": end})
+    return out
+
+
+def rbl(lines, start, end):
+    """RBL:轮次正文净字数。空行与标题行不计,其余行 strip() 后累加。
+
+    start / end 是 split_turns 给出的 **[start, end) 行区间**,起点是 `## 轮次 N` 那一行,
+    即函数自己跳过标题行。
+    """
+    total = 0
+    for i in range(start + 1, end):
+        ln = lines[i]
+        if not ln.strip() or HEADING_LINE_RE.match(ln):
+            continue
+        total += len(ln.strip())
+    return total
+
+
+def vbl(lines, start, end):
+    """VBL:可见正文净字数。复用 compute_visible(),叠加行级豁免(引用/表格/列表/图片)。
+
+    豁免的是**整行**,不是行内片段:答案框、表格、清单属于「版面」而非「正文」。
+    """
+    vis, _fence = compute_visible(lines)
+    total = 0
+    for i in range(start + 1, end):
+        ln = lines[i]
+        if not ln.strip() or HEADING_LINE_RE.match(ln):
+            continue
+        if any(p.match(ln) for p in VBL_EXEMPT_RE):
+            continue
+        total += len(vis[i].strip())
+    return total
+
+
+def answer_offset(lines, start, end):
+    """J2 的被除数:轮次内、答案框交付标识(`> 解：` 等)**之前**的净字数。
+
+    锚点取答案框内的交付标识(复用 SOLVED_LEAD_RE,不新造词表),**不取** `③ 答案：`
+    ——后者量的是「离讲义框架多远」,不是「离答案多远」(规格 §三)。
+    锚点所在行不计(它是答案的开始,不是到达答案前要读的字)。
+    口径与 rbl() 完全同源:丢空行与标题行,其余行 strip() 后累加,引用块照常计入。
+
+    返回 None 表示这一轮没有答案框交付标识(如出题轮)——调用方据此报「不适用」。
+    """
+    for i in range(start + 1, end):
+        if SOLVED_LEAD_RE.search(lines[i]):
+            return rbl(lines, start, i)
+    return None
+
+
+def turn_metrics(lines):
+    """切轮并给出每轮的 RBL / VBL;无轮次结构时返回 None(调用方据此报「不适用」)。
+
+    返回 [{"num","title","start","end","rbl","vbl"}, …]
+    """
+    turns = split_turns(lines)
+    if turns is None:
+        return None
+    return [dict(t, rbl=rbl(lines, t["start"], t["end"]),
+                 vbl=vbl(lines, t["start"], t["end"])) for t in turns]
 
 
 def parse_doc(lines):
@@ -1064,6 +1214,82 @@ def report(findings, skips=None, exempt=None):
     return 0
 
 
+def collect_md_files(path):
+    """解析材料路径 → (文件列表, 根目录|None, 错误码|None)。
+
+    main() 与 metrics_main() 共用这一处:两条路径要是各写一份目录遍历,
+    迟早出现「讲义校验跳过某文件、度量却去量它」的分歧——那是同一份口径两个实现,
+    本仓已把它记为假绿形态之一。
+    """
+    p = Path(path)
+    if p.is_dir():
+        files = sorted(f for f in p.rglob("*.md")
+                       if f.is_file() and "assets" not in f.parts)
+        if not files:
+            # 目录里没有材料 = 输入不可用（判据没跑起来），属「未测」rc=2。
+            return [], None, ltw_exit.env_error("目录下未找到 .md 材料：" + str(p))
+        return files, p, None
+    if p.is_file():
+        return [p], None, None
+    return [], None, ltw_exit.env_error("路径不存在或不可访问：" + str(p))
+
+
+def metrics_main(path):
+    """--metrics:逐轮打印 RBL / VBL。这是**度量地基**,不是判据——永不 rc=1。
+
+    退出码只区分「量到了(0)」与「量不了(2)」:
+      0  至少切出一轮且给出了数值
+      2  输入里没有 `## 轮次 N` 结构 —— 度量没跑起来
+
+    为什么无轮次结构必须 rc=2 而不是 0/打印 0:
+      静默给 0 会让下游(票 9 的 J2)算出「答案起始偏移 ÷ 0」的假百分比,或者把
+      0 当成「这一轮没内容」而放行。本仓吃过的假绿就是这一类:**没量到**被写成
+      **量到 0**。所以这里按 ltw_exit 的口径报 untested,并在 stdout 明确写「不适用」。
+    """
+    files, root, err = collect_md_files(path)
+    if err is not None:
+        return err
+    measured = 0
+    unmeasured = []
+    for f in files:
+        rel = f.relative_to(root).as_posix() if root else f.name
+        if exemption_reason(rel):
+            # 与讲义校验同一判据:效果报告等不是讲义,度量也不该量它。
+            # 两条路径各写一份排除名单,就会出现「校验跳过、度量照量」的分歧。
+            unmeasured.append(rel + "（不在度量范围）")
+            continue
+        try:
+            text = f.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            return ltw_exit.env_error("文件读取失败或编码不是 UTF-8：%s（%s）"
+                                      % (rel, exc))
+        lines = text.replace("\r\n", "\n").split("\n")
+        turns = turn_metrics(lines)
+        if turns is None:
+            unmeasured.append(rel)
+            print("%s：不适用(未发现 `## 轮次 N` 结构，RBL/VBL 无从计算)" % rel)
+            continue
+        for t in turns:
+            measured += 1
+            off = answer_offset(lines, t["start"], t["end"])
+            if off is None:
+                print("%s 轮次 %s：RBL=%d VBL=%d 答案起始偏移=不适用(本轮无答案框交付标识)"
+                      % (rel, t["num"] if t["num"] is not None else "?", t["rbl"], t["vbl"]))
+            else:
+                ratio = (100.0 * off / t["rbl"]) if t["rbl"] else None
+                print("%s 轮次 %s：RBL=%d VBL=%d 答案起始偏移=%d 占比=%s"
+                      % (rel, t["num"] if t["num"] is not None else "?", t["rbl"], t["vbl"],
+                         off, ("%.2f%%" % ratio) if ratio is not None else "不适用(RBL=0)"))
+    if not measured and unmeasured:
+        # 一份都量不了 = 判据没有跑起来，不是「量到 0」。
+        return ltw_exit.env_error(
+            "无轮次结构，RBL/VBL 不适用：%s" % "、".join(unmeasured))
+    print("共 %d 轮；RBL 与 VBL 口径见脚本 docstring「轮次切分与 RBL / VBL 度量」" % measured)
+    if unmeasured:
+        print("不适用 %d 份(无轮次结构)：%s" % (len(unmeasured), "、".join(unmeasured)))
+    return ltw_exit.EXIT_OK
+
+
 def main(argv=None):
     if sys.stdout and hasattr(sys.stdout, "reconfigure"):
         try:
@@ -1080,9 +1306,15 @@ def main(argv=None):
                     help="运行内嵌样例自检(临时目录,不写盘被校验目录)")
     ap.add_argument("--reader", action="store_true",
                     help="读者版 P1 可读性检查(W 级、不阻断;仅显式启用)")
+    ap.add_argument("--metrics", action="store_true",
+                    help="只打印每轮的 RBL / VBL 度量(票 137;判据地基,自身不判红)")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
+    if args.metrics:
+        if not args.path:
+            return ltw_exit.usage_error("--metrics 需要材料路径", parser=ap)
+        return metrics_main(args.path)
     if not args.path:
         return ltw_exit.usage_error("缺少材料路径", parser=ap)
     p = Path(args.path)
@@ -2044,6 +2276,127 @@ def selftest():
     chk("reader 数值列未右对齐报 W-READER-TABLE-ALIGN",
         len(codes(r_align, "W-READER-TABLE-ALIGN")) == 1)
 
+    # ㉓ 轮次切分与 RBL / VBL 度量(票 137)
+    # 这些是**预期值**,不是「照代码再算一遍」——手算样例逐字给出算式,真实样本的
+    # 数列来自规格已有的记录(1205 / 220 / 18.26%),两边都不由被测函数生成。
+    #
+    # 手算样例的算式(逐行):
+    #   第 2 行 `一二三。`        strip 后 4 字
+    #   第 4 行 `> 四五六。`      strip 后 6 字(含 `>` 与空格)——引用块计入 RBL
+    #   第 6 行 `- 七八。`        strip 后 5 字
+    #   第 8 行 `| 九 | 十 |`     strip 后 9 字   合计 4+6+5+9 = 24
+    _FIX_TURN = (
+        "## 轮次 1 —— 讲授\n"      # 标题行不计
+        "\n"                        # 空行不计
+        "一二三。\n"
+        "\n"
+        "> 四五六。\n"
+        "\n"
+        "- 七八。\n"
+        "\n"
+        "| 九 | 十 |\n"
+        "\n"
+        "## 轮次 2 —— 批改\n"
+        "\n"
+        "拾壹拾贰。\n"              # strip 后 5 字
+        "\n"
+        "## 附录\n"
+        "\n"
+        "附录正文不计入任何一轮。\n"
+    )
+    _tl = _FIX_TURN.split("\n")
+    _tm = turn_metrics(_tl)
+    chk("轮次切分:识别 2 轮,附录不另成轮", _tm is not None and len(_tm) == 2)
+    chk("轮次切分:轮号与标题正确",
+        _tm[0]["num"] == 1 and _tm[1]["num"] == 2
+        and "批改" in _tm[1]["title"])
+    chk("RBL 手算 = 24(引用块/列表/表格行一律计入)", _tm[0]["rbl"] == 24)
+    chk("轮次 2 的 RBL 被附录边界截住(不吞附录)", _tm[1]["rbl"] == 5)
+    # VBL 豁免引用/表格/列表:只剩 `一二三。`(4)与 `拾壹拾贰。`(5)
+    chk("VBL 豁免引用块/列表/表格", _tm[0]["vbl"] == 4 and _tm[1]["vbl"] == 5)
+    chk("RBL ≥ VBL(引用块计入与否的差额)", _tm[0]["rbl"] > _tm[0]["vbl"])
+
+    # 无轮次结构:必须报「不适用」(None),不得静默给 0——0 会被下游当成
+    # 「这一轮是空的」而算出 0/0 或把比值抬到无穷,那是把「没量到」伪装成「量到 0」。
+    chk("无轮次结构返回 None(不适用),不静默给 0",
+        turn_metrics(["# 讲义", "", "正文。"]) is None)
+    chk("split_turns 对无轮次输入同样返回 None",
+        split_turns(["## 概念 1 · 一", "正文。"]) is None)
+
+    # 真实样本 RBL 复现规格记录的数。规格 §Further Notes 复算表钉了三个值:
+    #   批改轮 RBL = 1205,`> 解：` 行前净字 = 220,比例 = 18.26%。
+    # 样本本身不入库(outputs/ 含真实学员数据,且 CI 读不到),所以把该轮**逐字内嵌**
+    # 成夹具——不是「等价片段」,是同一段文本:少一个字这三个数就对不上。
+    # 期望值来自规格记录,不由被测函数生成(否则是照代码再算一遍的同义反复)。
+    _GRADE = (
+        "## 轮次 2 —— 批改与解析\n"
+        "\n"
+        "**不对。** 分母是 x³ 不是 x，所以答案不是 0；更关键的是，你把只对乘积成立的替换用在了减法上。\n"
+        "\n"
+        "先定位错在哪一步。tan x ~ x 与 sin x ~ x 这两句都没错，但等价无穷小替换的作用范围是**乘积因子**，不是加减项。两个量各自与 x 只差一个高阶小量，一相减，一阶项先互相抵消，剩下的全是那个高阶小量——你把它当成 0 扔掉了，而决定这道题结果的恰恰是你扔掉的那部分。所以第一步不是替换，是把分子化成乘积。\n"
+        "\n"
+        "③ 答案：\n"
+        "\n"
+        "> 解：分子提公因式 sin x，得 tan x − sin x = sin x (1/cos x − 1) = sin x (1 − cos x)/cos x。\n"
+        ">\n"
+        "> 当 x→0 时 cos x→1 而不是 0，它不是无穷小，先把它从分母里单独摘出来：原式 = lim [sin x (1 − cos x) / (x³ cos x)] = lim [sin x (1 − cos x) / x³] · lim (1/cos x)。\n"
+        ">\n"
+        "> lim (1/cos x) = 1，故原式 = lim sin x (1 − cos x) / x³。\n"
+        ">\n"
+        "> 此时分子是两个因子相乘，逐个替换才成立：sin x ~ x；1 − cos x ~ x²/2（依据 1 − cos x = 2sin²(x/2) ~ 2·(x/2)² = x²/2）。\n"
+        ">\n"
+        "> 代入得原式 = lim [x · (x²/2)] / x³ = lim (x³/2) / x³ = 1/2。\n"
+        ">\n"
+        "> 验算：tan x = x + x³/3 + o(x³)，sin x = x − x³/6 + o(x³)，相减得 x³/3 + x³/6 + o(x³) = x³/2 + o(x³)，除以 x³ 取极限仍是 1/2，与上式一致。\n"
+        ">\n"
+        "> 结论：lim(x→0) (tan x − sin x) / x³ = 1/2。\n"
+        "\n"
+        "- 给分点量表：①把分子化成乘积 sin x (1 − cos x)/cos x（2 分）；②只用 sin x ~ x、1 − cos x ~ x²/2 对乘积因子做替换（2 分）；③得出 1/2（1 分）；合计 5 分（训练量表，非官方细则）。\n"
+        "\n"
+        "对照你的卷面：第①点完全没做，分子从头到尾停在减法形态，这是这道题唯一的分水岭；第②点规则你背得出来，却用在了不成立的场景里；第③点结论因此跟着错。三处错误其实是同一处。\n"
+        "\n"
+        "这类错不是不会极限，是**规则记得对、适用条件记错**。所以补的办法不是再刷十道同型题，而是把判据换成一句能立刻说出口的话：看到分子或分母是加减，先问一句「相减的两项一阶会不会抵消」，会抵消就先化乘积，或者展开到足够阶再说。\n"
+        "\n"
+        "下一题同型，只动一个条件：分母从 x³ 换成 x⁴，其余不变，求 lim(x→0) (tan x − sin x) / x⁴。先别算，先说结论会变成什么、为什么，再动笔。\n"
+        "\n"
+        "## 附录\n"
+        "\n"
+        "附录正文不计入任何一轮。\n"
+    )
+    _gl = _GRADE.split("\n")
+    _g_turn = turn_metrics(_gl)
+    chk("批改样本切出 1 轮(附录不另成轮)", _g_turn is not None and len(_g_turn) == 1)
+    chk("规格记录:批改轮 RBL = 1205", _g_turn[0]["rbl"] == 1205)
+    _g_off = answer_offset(_gl, _g_turn[0]["start"], _g_turn[0]["end"])
+    chk("规格记录:`> 解：` 行前净字 = 220", _g_off == 220)
+    chk("规格记录:比例 = 18.26%",
+        ("%.2f%%" % (100.0 * _g_off / _g_turn[0]["rbl"])) == "18.26%")
+    chk("答案框在引用块内仍计入 RBL", _g_turn[0]["rbl"] > _g_off)
+    # 锚点不取 `③ 答案：`:该口径会得到 215(规格 §Further Notes 记录),不是 220。
+    chk("锚点取 `> 解：` 而非 `③ 答案：`(后者是 215)", _g_off != 215)
+
+    # 反证:把引用块从 RBL 里摘掉,1205 立刻对不上(证明「计引用块」不是可选项)。
+    _no_quote = sum(len(l.strip()) for l in _gl
+                    if l.strip() and not HEADING_LINE_RE.match(l)
+                    and not l.strip().startswith(">"))
+    chk("反证:摘掉引用块后 RBL 不再是 1205(引用块确实被计入)", _no_quote != 1205)
+    chk("反证:摘掉引用块后 RBL 明显变小", _no_quote < 1205)
+
+    # answer_offset 的「不适用」路径:出题轮没有答案框交付标识,必须返回 None,
+    # 不得返回 0(0 会让 J2 算出 0% 的假达标——答案压根还没给)。
+    _ASK = (
+        "## 轮次 1 —— 出题\n"
+        "\n"
+        "求极限 lim(x→0) (tan x − sin x) / x³。\n"
+        "\n"
+        "## 附录\n"
+    )
+    _al = _ASK.split("\n")
+    _a_turn = turn_metrics(_al)
+    chk("出题轮无答案框时 answer_offset 返回 None(不适用)",
+        answer_offset(_al, _a_turn[0]["start"], _a_turn[0]["end"]) is None)
+    chk("出题轮 RBL 仍可量", _a_turn[0]["rbl"] > 0)
+
     # ㉔ 退出码:0=无 E / 1=有 E / 2=用法或路径错误
     with tempfile.TemporaryDirectory() as td:
         d0 = Path(td) / "ok"
@@ -2352,6 +2705,38 @@ def selftest():
             any(f[1] == "W-UNICODE-CHAR"
                 for f in check_text(report_md.replace("4/5", "4/5 → 已达"),
                                     "效果报告-测试课程.md", base_dir=d5)))
+
+    # --metrics 的命令行行为:量到了 rc=0 / 量不了 rc=2(不静默给 0)
+    with tempfile.TemporaryDirectory() as td_m:
+        dm = Path(td_m)
+        (dm / "turn.md").write_text(_FIX_TURN, encoding="utf-8")
+        (dm / "noturn.md").write_text("# 讲义\n\n正文。\n", encoding="utf-8")
+        def _run_metrics(args):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = main(args)
+            return rc, buf.getvalue()
+        rc_t, out_t = _run_metrics([str(dm / "turn.md"), "--metrics"])
+        chk("--metrics 有轮次时 rc=0", rc_t == 0)
+        chk("--metrics 打印轮次与 RBL/VBL 数值",
+            "RBL=24" in out_t and "VBL=4" in out_t)
+        chk("--metrics 读不出轮次时不打印「通过」", "通过" not in out_t)
+        rc_n, out_n = _run_metrics([str(dm / "noturn.md"), "--metrics"])
+        chk("--metrics 无轮次结构 rc=2(未测，不是量到 0)", rc_n == 2)
+        chk("--metrics 无轮次时显式写「不适用」", "不适用" in out_n)
+        chk("--metrics 无轮次时不得给出 0 值冒充数值", "RBL=0" not in out_n)
+
+        # 与讲义校验共用同一排除判据:效果报告不该被当成待量材料。
+        # 两条路径各写一份排除名单,就会出现「校验跳过、度量照量」的分歧。
+        (dm / "效果报告-测试课程.md").write_text(_FIX_TURN, encoding="utf-8")
+        # 被排除的文件量不出东西 → 走 env_error 的 untested 通道(stderr 结构化 JSON),
+        # 与「无轮次结构」同一档:没量到 ≠ 量到 0。
+        _buf_err = io.StringIO()
+        with contextlib.redirect_stderr(_buf_err):
+            rc_e, out_e = _run_metrics([str(dm / "效果报告-测试课程.md"), "--metrics"])
+        chk("--metrics 对效果报告走同一排除判据", "不在度量范围" in _buf_err.getvalue())
+        chk("--metrics 排除后不给数值", "RBL=24" not in out_e)
+        chk("--metrics 排除后按未测退出(rc=2)", rc_e == 2)
 
     print(("OK " if ok else "FAIL ") + "verify_explanation --selftest")
     return 0 if ok else 1
