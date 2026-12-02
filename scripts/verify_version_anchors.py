@@ -60,6 +60,12 @@ ANCHORS = (
      re.compile(r'"applies_to_version"\s*:\s*"([0-9]+\.[0-9]+\.[0-9]+)"')),
 )
 
+# 票 136 / 规格 §5.3：updated_at 必须与 applies_to_version 同提交一起改。
+# 「同一次提交」只能由 git 判，脚本判不了；脚本能判的是它**在不在**、**唯一不唯一**、
+# 形态合不合法——这三条不查，改版本忘改日期就是静默的，而日期正是判断证据新旧的第一眼。
+UPDATED_AT = "evals/evals.json updated_at"
+UPDATED_AT_RE = re.compile(r'"updated_at"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})"')
+
 
 def collect(root: Path):
     """返回 (values, errors)。values: {锚点名: 版本}；errors: [(锚点名, 原因)]。"""
@@ -85,9 +91,24 @@ def collect(root: Path):
     return values, errors
 
 
+def _check_updated_at(root: Path, errors):
+    """updated_at 必须恰好命中一次且形态合法；与锚点同值无关（它是日期，不是版本）。"""
+    path = root / EVALS
+    if not path.is_file():
+        return  # 文件缺失已由锚点那条报过，不重复报
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    hits = UPDATED_AT_RE.findall(text)
+    if len(hits) != 1:
+        errors.append((UPDATED_AT, "命中 %d 处（要求恰好 1 处）：%s" % (len(hits), hits)))
+
+
 def check(root: Path):
     """返回 (ok, values, errors)。"""
     values, errors = collect(root)
+    _check_updated_at(root, errors)
     if not errors and values:
         uniq = set(values.values())
         if len(uniq) > 1:
@@ -99,10 +120,11 @@ def check(root: Path):
 def _selftest() -> int:
     """内置用例：正例 + 每种失效各一条反例。"""
     failures = []
-    total = [0]   # 用例数派生，不写字面量：硬编码的「8」正是本票要消灭的那类文案/计数漂移
+    total = 0   # 用例数派生，不写字面量：硬编码的「8」正是本票要消灭的那类文案/计数漂移
 
     def case(name, files, expect_ok):
-        total[0] += 1
+        nonlocal total
+        total += 1
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             for rel, body in files.items():
@@ -148,8 +170,19 @@ def _selftest() -> int:
     bad = good(); bad[EVALS] = '{\n "updated_at": "2026-11-15"\n}\n'
     case("evals.json 锚点被删（0 命中）", bad, False)
 
-    bad = good(); bad[EVALS] = bad[EVALS] + '"applies_to_version": "9.21.18"\n'
+    # 同对象内两个同名键（json.loads 允许重复键，findall 得 2）——比拼接两个对象更忠实于「改一处留旧值」
+    bad = good(); bad[EVALS] = ('{\n "applies_to_version": "9.21.19",\n'
+                                ' "applies_to_version": "9.21.19"\n}\n')
     case("evals.json 锚点重复（2 命中）", bad, False)
+
+    # updated_at（票 136 / 规格 §5.3）：它与版本锚点同提交，缺席或重复都必须是红的
+    bad = good(); bad[EVALS] = '{\n "applies_to_version": "9.21.19"\n}\n'
+    case("evals.json updated_at 缺失", bad, False)
+
+    bad = good(); bad[EVALS] = '{\n "applies_to_version": "9.21.19",\n' \
+                                ' "updated_at": "2026-11-15",\n' \
+                                ' "updated_at": "2026-11-16"\n}\n'
+    case("evals.json updated_at 重复（2 命中）", bad, False)
 
     # 锚点重复：改一处会留下第二处旧值
     bad = good(); bad[README] = bad[README] + "本次发布升版到 **9.21.18**。\n"
@@ -161,7 +194,7 @@ def _selftest() -> int:
 
     for f in failures:
         print("FAIL " + f)
-    print("%s 五锚点一致性：%d 个用例" % ("PASS" if not failures else "FAIL", total[0]))
+    print("%s 五锚点一致性：%d 个用例" % ("PASS" if not failures else "FAIL", total))
     return 0 if not failures else 1
 
 
