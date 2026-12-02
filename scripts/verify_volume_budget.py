@@ -4,12 +4,17 @@
 
 票 100 的两条机检，合并成一个只读入口：
 
-    E-VOLUME-OVERSIZE   单册字节 > 上限（默认 35,000）
+    E-VOLUME-OVERSIZE   单册字节 > 上限（默认已关闭；传 --limit 才启用）
     E-VOLUME-NO-INTRO   加载路由目标册的第 3 行不是「> …时读本册。」导读句
 
-为什么上限是 35,000：宿主单次读取有上限，分册按「一册 = 一个动作的一次完整读取」
-设计，超过上限就会被**静默截断**——读者以为读完了整册，实际只读到一半，而缺的那
-一半不会报错。35,000 是宿主上限的一半，留出余量。
+当前状态：字节上限默认关闭（2026-12-02，按维护者指令「关闭容量余量限制」）。
+关闭的只是「默认按 35,000 B 拦停」，不是删掉这条判据：--limit N 可随时重新启用，
+--selftest 里的超限用例照旧证明它仍然会红。导读句判据不受影响，始终生效。
+
+为什么原本有 35,000：宿主单次读取有上限，分册按「一册 = 一个动作的一次完整读取」
+设计，超过上限就会被静默截断——读者以为读完了整册，实际只读到一半，而缺的那
+一半不会报错。35,000 是宿主上限的一半，留出余量。这条依据没有变，变的是当前取舍：
+维护者决定不再用「先腾后加」的前置纪律约束改条款，接受册体继续增长的代价。
 
 为什么导读句要机检：加载路由表按「动作 → 一册」组织，而「这一册什么时候该读」写在
 册顶第 3 行（第 1 行标题、第 2 行空行）。导读句缺失时，路由表把读者送到册前，读者
@@ -48,7 +53,8 @@ from rule_contract import skill_root  # noqa: E402
 import ltw_exit  # noqa: E402  三态退出码唯一定义处（票 106）
 
 BT = chr(96)
-LIMIT = 35000
+LIMIT = 35000  # 历史值，仅用于 --selftest 与文档；默认判据已关闭，见模块 docstring
+DEFAULT_LIMIT = None  # None = 不按字节拦停（维护者 2026-12-02 指令）
 REFS = "references"
 INTRO_SUFFIX = "时读本册"
 ROUTE_HEAD = "## 加载路由"
@@ -101,11 +107,16 @@ def intro_ok(text: str) -> bool:
     return INTRO_SUFFIX in body
 
 
-def check(root: Path, limit: int = LIMIT):
-    """返回 (oversize, no_intro, n_volumes, n_route)。"""
+def check(root: Path, limit=LIMIT):
+    """返回 (oversize, no_intro, n_volumes, n_route)。
+
+    limit is None 时不判字节上限（当前默认，见模块 docstring）；仍数册数与导读句。
+    """
     oversize, no_intro = [], []
     vols = all_volumes(root)
     for rel in vols:
+        if limit is None:
+            break
         path = root / rel
         try:
             raw = path.read_bytes()
@@ -179,7 +190,8 @@ def main(argv=None) -> int:
     ap = ltw_exit.UsageParser(description="分册字节上限与册首导读句机检")
     ap.add_argument("--selftest", action="store_true", help="跑内置用例再检查真实树")
     ap.add_argument("--root", default=None, help="技能根（默认脚本所在仓库）")
-    ap.add_argument("--limit", type=int, default=LIMIT, help="单册字节上限（默认 35000）")
+    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
+                    help="单册字节上限；默认关闭（不拦停）。传数值即重新启用，如 --limit 35000")
     args = ap.parse_args(argv)
 
     if args.selftest:
@@ -200,8 +212,12 @@ def main(argv=None) -> int:
         print("FAIL [E-VOLUME-NO-INTRO] %s :: %s" % (rel, why))
         rc = ltw_exit.EXIT_VIOLATION
     if rc == ltw_exit.EXIT_OK:
-        print("PASS 分册预算：%d 册全部 ≤%d B；加载路由 %d 个目标导读句齐备"
-              % (total, args.limit, nroute))
+        if args.limit is None:
+            print("PASS 分册预算：字节上限已关闭（不拦停）；%d 册；加载路由 %d 个目标导读句齐备"
+                  % (total, nroute))
+        else:
+            print("PASS 分册预算：%d 册全部 ≤%d B；加载路由 %d 个目标导读句齐备"
+                  % (total, args.limit, nroute))
     return rc
 
 
