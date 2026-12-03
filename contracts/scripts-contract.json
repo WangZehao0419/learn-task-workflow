@@ -244,6 +244,17 @@
     "3": "用法错误"
    },
    "notes": "票 115：判据 10⑦（加粗必须真的加粗）与 10⑧（聊天轮表格不超过 3 列）的结论原先只有「行内代码」有直接证据，代码块 / 公式 / 单元格内行内代码都是推断。2026-11-23 把宿主打包产物解出来实测后，本脚本把那次取证**固化成会红的断言**：文档写的是结论，结论的真假取决于宿主实现，所以断言的是结论所依赖的三条实现事实，而不是重跑一遍渲染（那要 DOM 与打包产物运行时，CI 装不上）。**为什么未测必须是 rc=2 而不是 rc=0**：本仓反复吃过「没条件验就假装验过」的亏；找不到产物只能说明这一次没验，标绿等于把「未验证」卖出「已验证」的价钱。**为什么不把它整条塞进 verification 清单**：不带参数的那种运行在 CI 上没有 app.asar，会让 31 条闸口永远停在 untested——那是自己制造的假黄；所以清单里登记的是 `--selftest`（任何机器都能验「断言框架会红」），真产物取证按需本地跑。**变异测试**：把 bundle 里的 inBlockquote 换成 inQuoteX、把 case\"inlineCode\" 换成 case\"inlineCodeX\"，对应断言各自不再匹配（实测），证明它真的在断言而不是恒真。"
+  },
+  {
+   "script": "verify_script_counts.py",
+   "usage": "[--selftest]",
+   "default_behavior": "只读：以 contracts/scripts-contract.json 为正本，对拍 README.md 与 references/ops.md 里的脚本计数声明；--selftest 先跑断言框架再跑真实树",
+   "exit_codes": {
+    "0": "三处一致（契约自洽 + README + ops.md）",
+    "1": "有不一致，或抓不到声明（fail closed）",
+    "2": "用法错误"
+   },
+   "notes": "票 152：同一个「脚本有多少个」在仓里漂成三个值——README 写 22 个文件=19+3、ops.md 写「十八个命令行与两个内部模块」、契约 20+3，而 fs 实测 23 个 .py。本仓对码表总数、规则编号总数、锚点处数都做了数字断言，唯独脚本计数没有，于是散文数字无人对拍。本脚本把三处钉在一起：C1 契约 20+3 必须等于 fs 实测；C2 README 的「N 个文件 = M 个命令行 + K 个内部」三者分别对上；C3 ops.md 的中文数字「<X>个命令行脚本与<Y>个内部模块」对上。为什么抓不到声明要 fail closed：删掉那句话就能让闸口全绿，正是本仓反复出现的「文档声称有、脚本不校验」；宁可红，不可假绿。为什么对不上要红而不是告警：三处是同一事实的三个载体，值不同说明至少一处在骗读者，不是风格问题。"
   }
  ],
  "exit_tristate": {
@@ -294,7 +305,8 @@
    "python -B scripts/verify_zero_dependency.py --selftest",
    "python -B scripts/verify_admission.py --selftest",
    "python -B scripts/verify_exit_tristate.py --selftest",
-   "python -B scripts/verify_renderer_branches.py --selftest"
+   "python -B scripts/verify_renderer_branches.py --selftest",
+   "python -B scripts/verify_script_counts.py --selftest"
   ],
   "evals": [
    "python -B evals/verify-gate-registry.py",
