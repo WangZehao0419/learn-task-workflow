@@ -1,6 +1,6 @@
 {
  "schema": "ltw-rules/3",
- "version": "9.23.11",
+ "version": "9.23.12",
  "constants": {
   "phases": [
    "接料建档",
@@ -286,6 +286,7 @@
     "W-KP-STATE-MISMATCH",
     "W-KP-SUMMARY-MISMATCH",
     "W-LEDGER-DRAFT",
+    "W-LONGLINE",
     "W-MARKER-CONTENT",
     "W-MATERIAL-COVERAGE-GAP",
     "W-META-INVALID",

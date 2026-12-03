@@ -85,7 +85,7 @@
    `![流程图:先删再排](x.svg)` 只查 `x.svg`——W-READER-ALT 要求的
    「图型:一句话结论」不会反被判成死链。
 
-【规则表(13 类检查 / 39 个规则码;末组 W-READER-* 仅 --reader 启用;W-RUBRIC-SCENE 仅 --scene 启用;
+【规则表(13 类检查 / 40 个规则码;末组 W-READER-* 仅 --reader 启用;W-RUBRIC-SCENE 仅 --scene 启用;
  J2 / J4 是**判据与告警**,没有规则码、不进本表——它们只打印 [J2] / [J4] 行】
 | 规则码           | 级 | 触发条件                                                            |
 |------------------|----|---------------------------------------------------------------------|
@@ -98,6 +98,7 @@
 | E-BOX-EMPTY      | E  | 交付标识段去标识与标点后为空,或只剩「略/见教材/同上/自行体会」等占位词(20 字内) |
 | E-RUBRIC-SUM     | E  | 给分点量表各点分值之和 ≠ 声明合计(两项齐全才判,缺项不报)          |
 | W-RUBRIC-SOURCE  | W  | 给分点量表未标性质(缺「训练量表」或「官方」字样)                     |
+| W-LONGLINE       | W  | 单行可见正文超 400 字(剥代码围栏/表格/引用块/答案区后计长)——对话轮与批改轮没有篇幅兜底,读者读太久才见答案;**默认即生效,不依赖 --reader** |
 | W-RUBRIC-SCENE   | W  | 非备考场景(声明 lecture/handout)写了给分点量表——练习轮不该被打分打断;仅 --scene 显式声明 |
 | W-SELFTEST-EMPTY | W  | 自测/检验答案区只有占位词(略/见教材/同上)或整区为空,学员无法对答案 |
 | W-SELFTEST-MISSING | W | 有自测/检验题面区(标题见规则 10),但其后无同族/通用答案区(答案无处可查;开放/动手检验须写「- 检验说明:」显式豁免) |
@@ -204,6 +205,11 @@ import ltw_typography
 # ── denylist:已被 LaTeX 约定取代的 Unicode 写法(顺序即输出消息中的展示顺序)──
 _C = rule_contract.load_or_exit()["constants"]
 READER = _C["reader"]
+# 对话轮/批改轮单行超长阈值(票 147)。400 是工程取值(E5,无文献依据),
+# 口径同 W-PARSE-ECHO 的 12 字:不得引研究为据。不套用 reader 的 200——
+# 那 200 是讲义版式的行长,对话轮一段本就短于讲义,同一个数在两种场景里
+# 含义不同。改它等于改 W-LONGLINE 的灵敏度,须同批改本注释与 selftest。
+CONVERSATION_LINE_MAX = 400
 DENY_CHARS = "".join(_C["headings"]["unicode_denylist"])
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 # 交付标识:可复现答案的起笔,覆盖数学/编程/语言/文科/记忆/设计/精读各族
@@ -1190,6 +1196,37 @@ def check_text(text, rel, base_dir=None, reader=False, skips=None,
             add("W", "W-TABLE-COLUMNS", _blk[0],
                 "表格 " + str(len(_hdr)) + " 列,超过上限 " + str(_limit) +
                 "——聊天界面会裁切末列;超限改列表或拆表")
+
+    # ── 规则 1d:单行超长(默认生效,不受 --reader 约束;票 147)──
+    # 规格 §二「准入机检的五条」第 1 行写的是「长行 | W | 全部」,但既有
+    # W-READER-LONGLINE 只在 --reader 下跑、且只对「像讲义」的文本生效,
+    # 对话轮与批改轮因此**完全没有**篇幅判据。批改轮正文过长正是本规格
+    # Problem Statement 第二条要治的症状之一,这条判据缺席就没有兜底信号。
+    #
+    # 与 W-READER-LONGLINE 的分工(不合并,票面「不建议的做法」已说明理由):
+    # · W-READER-LONGLINE 管**读者版版式**,豁免答案框与答案区,阈值取
+    #   contracts 的 prose_line_max_chars,只在 --reader 且像讲义时启用。
+    # · 本码管**全部场景的篇幅**,不看像不像讲义,默认即跑。
+    # 两者豁免口径不同,混用一个码会让「--reader 下的豁免」静默影响对话轮。
+    #
+    # 阈值取 CONVERSATION_LINE_MAX 而非套用 200:对话轮/批改轮是一问一答、
+    # 段落本就短于讲义版式,200 字对它们是「已经很长的讲义段」而非「对话里
+    # 塞了多个逻辑层」。400 字是工程取值(E5,无文献依据),口径同 12 字那条
+    # (见 W-PARSE-ECHO):不得引研究为据。改它等于改本判据灵敏度,
+    # 须同批改本注释与 selftest。
+    for i, ln in enumerate(lines):
+        if fence[i] or i in box_rows:
+            continue
+        if in_answer(i):
+            continue
+        s = vis[i].strip()
+        if not s or s.startswith(("#", "|", ">")):
+            continue
+        if len(s) > CONVERSATION_LINE_MAX:
+            add("W", "W-LONGLINE", i,
+                "单行可见正文 " + str(len(s)) + " 字,超过 " +
+                str(CONVERSATION_LINE_MAX) + " 字——一行塞了多个逻辑层;"
+                "按「一段一义」拆句拆段,推导每步一行")
 
     # ── 规则 1b:强调落在不解析强调的位置(渲染后看不见)──
     # 行内代码/代码块/公式里的 ** 不会渲染成加粗,学员看到的是字面星号。
@@ -2659,6 +2696,36 @@ def selftest():
     chk("量表未标性质报 W-RUBRIC-SOURCE 且无 E",
         len(codes(r, "W-RUBRIC-SOURCE")) == 1 and not [f for f in r if f[0] == "E"])
 
+    # ㉑c 全场景单行超长(票 147):默认生效、W 级不阻断、与 --reader 无关
+    # 命中 / 未命中 / 边界(399 不报、400 报)/ 代码围栏与表格不误伤。
+    # 期望值写死在用例里,不由被测常量反推——否则改阈值不会变红。
+    _ll_body = "这是一段正文。" * 60          # 480 字 > 400
+    _ll_long = "## 轮次 1 —— 讲授\n\n" + _ll_body + "\n"
+    r = check_text(_ll_long, "ll.md")
+    chk("对话轮超长单行默认即报 W-LONGLINE(不传 --reader)",
+        len(codes(r, "W-LONGLINE")) == 1)
+    chk("W-LONGLINE 是 W 级不阻断",
+        codes(r, "W-LONGLINE")[0][0] == "W" and not [f for f in r if f[0] == "E"])
+    chk("W-LONGLINE 在 --reader 下同样报(两码各管一摊,不互相吞)",
+        len(codes(check_text(_ll_long, "ll2.md", reader=True), "W-LONGLINE")) == 1)
+    # 边界:399 字不报 / 400 字不报(严格大于才报)
+    _ll_399 = "## 轮次 1 —— 讲授\n\n" + ("字" * 399) + "\n"
+    _ll_400 = "## 轮次 1 —— 讲授\n\n" + ("字" * 400) + "\n"
+    chk("399 字单行不报 W-LONGLINE(边界下侧)",
+        not codes(check_text(_ll_399, "ll399.md"), "W-LONGLINE"))
+    chk("400 字单行恰好不报(判据是「超过」不是「达到」)",
+        not codes(check_text(_ll_400, "ll400.md"), "W-LONGLINE"))
+    # 豁免:代码围栏 / 表格 / 引用块 / 答案区
+    _ll_fence = "## 轮次 1 —— 讲授\n\n```\n" + ("x" * 500) + "\n```\n"
+    chk("代码围栏内超长行不报 W-LONGLINE",
+        not codes(check_text(_ll_fence, "llfence.md"), "W-LONGLINE"))
+    _ll_table = "## 轮次 1 —— 讲授\n\n| 甲 | 乙 |\n|---|---|\n| " + ("字" * 450) + " | 丙 |\n"
+    chk("表格行不报 W-LONGLINE",
+        not codes(check_text(_ll_table, "lltable.md"), "W-LONGLINE"))
+    _ll_quote = "## 轮次 1 —— 讲授\n\n> " + ("字" * 450) + "\n"
+    chk("引用块(答案框所在)不报 W-LONGLINE",
+        not codes(check_text(_ll_quote, "llquote.md"), "W-LONGLINE"))
+
     # ㉑b ② ③ 整段复述(票 141):命中 / 结论句不报 / 公式不报 / 边界 11·12
     # 期望值写死在夹具处,不由被测函数生成;四条各测一件事,互不替代。
     r = check_text(FIX_ECHO_COPY, "echocopy.md")
@@ -3423,9 +3490,15 @@ def selftest():
     # 与 J2 同一红线:J4 不进 findings、不改变退出码、不冒错误码
     _j4f = []
     _j4j = []
+    # 这条守的是「J4 自己不产码」,不是「整份文本零告警」——后者是另一件事:
+    # 票 147 的 W-LONGLINE 会命中这份 4000 字单行夹具(它本来就该命中)。
+    # 所以改成更忠实的断言:开/关 --scene 两份 findings **逐条相同**,
+    # 且其中不含任何 E——J4 只往 j4 列表写结论,不许碰 findings。
+    _j4_base = check_text(_j4_big, "j4-big.md")
     _j4_find = check_text(_j4_big, "j4-big.md", scene=SCENE_LECTURE,
                           j2=_j4j, j4=_j4f)
-    chk("J4 告警不产生任何 E/W 错误码", not _j4_find)
+    chk("J4 告警不新增任何错误码(与不声明 --scene 时逐条相同)",
+        _j4_find == _j4_base and not [f for f in _j4_find if f[0] == "E"])
     chk("J4 结论单独走 j4 列表、不混进 findings", len(_j4f) == 1)
     _j4_none = []
     check_text(_j4_big, "j4-none.md", j4=_j4_none)
